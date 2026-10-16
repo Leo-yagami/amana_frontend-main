@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-16  
 **Status:** Approved for Implementation  
-**Target Systems:** `amana__Backend` (Node.js/Express/MongoDB), `amana_frontend-main` (React/Vite/Tailwind/shadcn/ui), and `amana-family-import-template.xlsx`
+**Target Systems:** `amana__Backend` (Node.js/Express/MongoDB), `amana_frontend-main` (`Families2.tsx`, `ImportFamiliesModal.tsx`, React/Vite/Tailwind/shadcn/ui), and `amana-family-import-template.xlsx`
 
 ---
 
@@ -10,8 +10,11 @@
 
 This design specifies the end-to-end architecture and implementation details for ingesting ~3,000 photographed Amharic family intake forms into HopeBridge (AMĀNA). It provides an in-app photo batch extraction flow, fixes schema bugs and data loss, resolves the classification metric gating discrepancies, and provides two seamless output pathways: an annotated `.xlsx` download and direct in-app preview/commit.
 
+> [!NOTE]
+> The active production route `/dashboard/families` imports and renders [`Families2.tsx`](file:///c:/Users/Leo/Desktop/amana_frontend-main/amana_frontend-main/src/pages/dashboard/Families2.tsx). All page-level metrics, filters, and import modal interactions reside in `Families2.tsx` and its child [`ImportFamiliesModal.tsx`](file:///c:/Users/Leo/Desktop/amana_frontend-main/amana_frontend-main/src/pages/dashboard/components/ImportFamiliesModal.tsx).
+
 ### Root-Cause Fixes Addressed
-1. **In-App Extraction UI**: Added a Two-Tab modal to `Families.tsx` allowing multi-image and folder drops of Amharic paper forms, live SSE/polling progress tracking, error/confidence tagging, generated `.xlsx` download, and direct preview/import into the database.
+1. **In-App Extraction UI**: Added a Two-Tab modal to `Families2.tsx` / `ImportFamiliesModal.tsx` allowing multi-image and folder drops of Amharic paper forms, live SSE/polling progress tracking, error/confidence tagging, generated `.xlsx` download, and direct preview/import into the database.
 2. **Duplicate `familyClassification` in `Family.js`**: Removed duplicate single-string definition (lines 58–65); standardized on `type: [String]` across the schema, backend importer, and frontend.
 3. **Classification Table & Metrics Gate**: Resolved the `registrationStatus: 'verified'` filter barrier by implementing a database-wide aggregation for member classifications in `Family.statics.getFamiliesPageStats()`, adding bidirectional pre-save classification syncing, and introducing a Smart Hybrid import status policy.
 4. **Schema Alignment Across Forms, Excel & MongoDB**: Added structured `address` and `addressDetails`, `housingStatus`, `monthlyRentAmount`, `secondaryPhone`, and all beneficiary member fields (`age`, `relationshipToHead`, `isFamilyHead`, `education`, `healthStatus`, `occupation`, `monthlyIncome`, `notes`) into `Family.js`.
