@@ -1113,21 +1113,22 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
                         <TableCell>
                           <div className="flex flex-col gap-1">
                             <span className="text-xs font-medium">{f.members.length} members</span>
-                            {/* Interactive Quick Gender Toggles on Children */}
-                            <div className="flex flex-wrap gap-1">
-                              {f.members.slice(0, 4).map((m, mIdx) => (
+                            {/* Interactive Quick Gender Toggles for all members */}
+                            <div className="flex flex-wrap gap-1 max-w-[240px]">
+                              {f.members.map((m, mIdx) => (
                                 <button
                                   key={mIdx}
                                   type="button"
                                   onClick={() => toggleChildGender(famIdx, mIdx)}
-                                  title={`Click to flip gender: ${m.fullName} (${m.gender})`}
-                                  className={`text-[9px] px-1 py-0.5 rounded border transition-colors ${
+                                  title={`Click to flip gender: ${m.fullName} (${m.gender}, ${m.relationshipToHead || m.ageGroup || "member"})`}
+                                  className={`text-[9px] px-1.5 py-0.5 rounded border transition-colors flex items-center gap-0.5 ${
                                     m.gender === "female"
                                       ? "bg-pink-50 border-pink-300 text-pink-700 dark:bg-pink-950/40"
                                       : "bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950/40"
                                   }`}
                                 >
-                                  {m.fullName.split(" ")[0]} ({m.gender?.[0]?.toUpperCase()})
+                                  <span>{m.fullName.split(" ")[0]}</span>
+                                  <span className="opacity-75 font-mono">({m.gender?.[0]?.toUpperCase() || "?"})</span>
                                 </button>
                               ))}
                             </div>
