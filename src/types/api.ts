@@ -18,15 +18,20 @@ export interface ApiError {
 }
 
 // Auth types
+export type Role = 'super_admin' | 'admin' | 'staff' | 'donor';
+
 export interface User {
   id: string;
   email: string;
   fullName: string;
-  role: string;
+  role: Role;
+  permissions?: string[];
+  isActive?: boolean;
   authType?: string;
   phoneNumber?: string;
   createdAt: string;
   avatar?: string;
+  donorId?: string;
 }
 
 export interface LoginCredentials {
@@ -61,7 +66,18 @@ export interface Family {
   headBeneficiaryId?: string;
   familyHead?: string;
   primaryPhone?: string;
+  secondaryPhone?: string;
   address?: string;
+  addressDetails?: {
+    subCity?: string;
+    woreda?: string;
+    landmark?: string;
+    zone?: string;
+    block?: string;
+    houseNumber?: string;
+    localMosque?: string;
+  };
+  housingStatus?: string;
   exactLocation?: string;
   region?: string;
   subRegion?: string;
@@ -77,7 +93,7 @@ export interface Family {
   isVerified: boolean;
   registrationStatus?: "incomplete" | "pending" | "verified" | "rejected";
   // Classification(s) when verified: orphan, disabled_disease, old_age, single_mother
-  familyClassification?: ("orphan" | "disabled_disease" | "old_age" | "single_mother")[];
+  familyClassification?: string[];
   verifiedBy?: string;
   verifiedAt?: string;
   registeredBy?: string;
@@ -116,7 +132,7 @@ export interface Beneficiary {
   relationshipToHead?: string;
   category?: string;
   verificationStatus: string;
-  memberClassification?: "orphan" | "disabled_disease" | "old_age" | "single_mother";
+  memberClassification?: string;
   notes?: string;
   createdAt: string;
   family?: {
@@ -235,6 +251,8 @@ export interface Donation {
   description?: string;
   usageNote?: string;
 
+  familyClassification?: string[] | null;
+
   status: string; // received | pledged
   createdAt: string;
   updatedAt: string;
@@ -325,6 +343,8 @@ export interface DashboardOverview {
     incomplete: number;
     rejected: number;
     urgent: number;
+    critical?: number;
+    newThisMonth?: number;
     classifications?: {
       orphan: number;
       disabled_disease: number;
@@ -332,13 +352,15 @@ export interface DashboardOverview {
       single_mother: number;
     };
   };
-  beneficiaries: {
+  beneficiaries?: {
     total: number;
     orphaned: number;
   };
   donors: {
     total: number;
-    active: number;
+    active?: number;
+    newThisMonth?: number;
+    retention?: number;
   };
   events: {
     total: number;
@@ -347,8 +369,20 @@ export interface DashboardOverview {
   donations: {
     totalAmount: number;
     totalCount: number;
-    monthlyAmount: number;
-    recurringCount: number;
+    monthlyAmount?: number;
+    recurringCount?: number;
+    receivedCount?: number;
+    monthlyCount?: number;
+    weeklyAmount?: number;
+    avgDonation?: number;
+    inKindCount?: number;
+    inKindAmount?: number;
+  };
+  kpis?: {
+    raisedChange?: number;
+    donorsChange?: number;
+    newFamiliesThisMonth?: number;
+    urgent?: number;
   };
 }
 
@@ -359,19 +393,55 @@ export interface DonationTrend {
   average: number;
 }
 
+export interface DashboardTrendPoint {
+  label: string | Date;
+  date?: string;
+  amount: number;
+  monetary: number;
+  inKind: number;
+}
+
+export interface UrgentFamily {
+  _id: string;
+  id?: string;
+  familyName: string;
+  familyHead?: string;
+  familyCode?: string;
+  urgencyLevel: string;
+  members?: any[];
+  membersCount?: number;
+  monthlyNeed?: number;
+  notes?: string;
+  location?: string;
+}
+
 export interface TopDonor {
+  _id?: string;
   id: string;
   name: string;
-  totalAmount: number;
-  donationCount: number;
+  totalDonated?: number;
+  totalAmount?: number;
+  tier?: string;
+  count?: number;
+  donationCount?: number;
+  lastDonation?: string | null;
+  avatar?: string;
+  donorType?: string;
 }
 
 export interface RecentActivity {
   id: string;
   type: string;
+  category?: string;
   description: string;
   timestamp: string;
   metadata?: any;
+}
+
+export type DashboardAnalyticsRange = "week" | "month" | "year";
+
+export interface DashboardAnalyticsResponse {
+  analytics: any;
 }
 
 // Filter types
@@ -427,6 +497,9 @@ export interface DonationFilters extends PaginationParams {
   donationType?: string;
   startDate?: string;
   endDate?: string;
+  search?: string;
+  classification?: string;
+  familyClassification?: string;
 }
 
 // Hero stats — drives the "AMANA / OS" panel + ticker on the landing hero.
@@ -473,3 +546,33 @@ export interface HeroStats {
     aggregates: HeroTickerAggregates;
   };
 }
+
+// Admin & RBAC types
+export interface AdminUser extends User {
+  lastLoginAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuditLogEntry {
+  _id: string;
+  action: string;
+  targetUserId?: AdminUser | string;
+  entityType?: string;
+  entityId?: string;
+  entityName?: string;
+  performedBy: AdminUser | string;
+  previousValue?: any;
+  newValue?: any;
+  snapshot?: any;
+  isReversible?: boolean;
+  isReversed?: boolean;
+  reversedBy?: AdminUser | string;
+  reversedAt?: string;
+  reversalReason?: string;
+  reversalLogId?: string;
+  ipAddress?: string;
+  userAgent?: string;
+  createdAt: string;
+}
+

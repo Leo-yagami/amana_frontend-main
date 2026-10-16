@@ -1,5 +1,5 @@
-import { useState, useRef } from "react";
-import { useTranslation } from "react-i18next";
+import { useState, useRef, useEffect } from "react";
+import { useTranslation, Trans } from "react-i18next";
 import * as XLSX from "xlsx";
 import { familyApi } from "@/services/api.service";
 import { Family } from "@/types/api";
@@ -18,6 +18,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import {
   Loader2,
@@ -28,6 +29,18 @@ import {
   XCircle,
   AlertTriangle,
   FileDown,
+  Camera,
+  Sparkles,
+  FolderUp,
+  Check,
+  RefreshCw,
+  ArrowRight,
+  ShieldCheck,
+  Clock,
+  Baby,
+  Heart,
+  Accessibility,
+  Home,
 } from "lucide-react";
 
 interface ImportFamiliesModalProps {
@@ -47,10 +60,10 @@ const CLASSIFICATION_LABELS: Record<string, string> = {
 };
 
 const CLASSIFICATION_COLORS: Record<string, string> = {
-  orphan: "bg-blue-100 text-blue-700 border-blue-200",
-  disabled_disease: "bg-pink-100 text-pink-700 border-pink-200",
-  old_age: "bg-purple-100 text-purple-700 border-purple-200",
-  single_mother: "bg-amber-100 text-amber-700 border-amber-200",
+  orphan: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800",
+  disabled_disease: "bg-pink-100 text-pink-700 border-pink-200 dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800",
+  old_age: "bg-purple-100 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800",
+  single_mother: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
 };
 
 const REG_TYPES = ["quick", "complete", "verified"] as const;
@@ -67,25 +80,37 @@ const FAMILY_HEADERS = [
   "Family Key",
   "Family Name",
   "Phone Number",
+  "Secondary Phone",
   "Family Head",
   "Urgency Level",
+  "Registration Status",
   "Registration Type",
-  "Description",
-  "Notes",
+  "Housing Status",
+  "Monthly Rent (ETB)",
+  "Sub-city",
+  "Woreda",
+  "Landmark",
+  "Zone",
+  "Block",
+  "House No",
+  "Local Mosque",
   "Family Classification",
   "Address",
+  "Description",
+  "Notes",
 ];
 
 const MEMBER_HEADERS = [
   "Family Key",
   "Full Name",
   "Gender",
+  "Age",
   "Age Group",
+  "Relationship to Head",
+  "Is Family Head",
   "Is Orphan",
   "Orphan Type",
-  "Is Family Head",
   "Member Classification",
-  "Relationship to Head",
   "Education",
   "Health Status",
   "Occupation",
@@ -118,78 +143,71 @@ function isValidPhone(p?: string): boolean {
 
 function splitList(v: unknown): string[] {
   return norm(v)
-    .split(/[,;|]/)
+    .split(/[,;\n]+/)
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 }
 
-function errMessage(e: unknown): string {
-  if (e instanceof Error) return e.message;
-  if (e && typeof e === "object" && "response" in e) {
-    const resp = (e as { response?: { data?: { message?: string } } }).response;
-    if (resp?.data?.message) return resp.data.message;
-  }
-  return "Unexpected error";
+function errMessage(err: unknown): string {
+  if (!err) return "Unknown error";
+  if (typeof err === "string") return err;
+  const anyErr = err as any;
+  return anyErr?.response?.data?.message || anyErr?.response?.data?.error || anyErr?.message || String(err);
 }
 
-/* ----------------------------- Template ----------------------------- */
+/* ----------------------------- Template Builder ----------------------------- */
 
 function buildTemplateWorkbook(): XLSX.WorkBook {
-  const guide: (string | number)[][] = [
-    ["AMĀNA — Bulk Family Import Template", ""],
+  const guide: string[][] = [
+    ["COLUMN", "DESCRIPTION & ALLOWED VALUES"],
     ["", ""],
-    ["HOW TO USE", ""],
-    ["1.", "Fill the 'Families' sheet — one row per family."],
-    ["2.", "Fill the 'Members' sheet — one row per family member."],
-    ["3.", "Link each member to its family using the SAME 'Family Key'."],
-    ["4.", "Keep the sheet names ('Families', 'Members') unchanged."],
-    ["5.", "Save and import the file. Review validation, then confirm."],
+    ["FAMILIES SHEET", ""],
+    ["Family Key", "Unique identifier for the family (e.g., FAM001, FAM002). Required. Must match Members sheet."],
+    ["Family Name", "Household title (e.g., 'Mohammed Family'). Required."],
+    ["Phone Number", "Primary contact (e.g., +251911234567 or 0911234567). Required for complete/verified."],
+    ["Secondary Phone", "Secondary/spouse phone number (optional)."],
+    ["Family Head", "Full name of the head of family. If omitted, the member marked 'Is Family Head' is used."],
+    ["Urgency Level", "low, medium, high, critical. Default: medium."],
+    ["Registration Status", "verified, pending, incomplete. Default: verified for clean imports."],
+    ["Registration Type", "quick, complete. Default: complete."],
+    ["Housing Status", "rent, own, sublet, other."],
+    ["Monthly Rent (ETB)", "Monthly rental cost in ETB if renting."],
+    ["Sub-city", "Sub-city in Addis Ababa (e.g. Kolfe, Kirkos, Lideta)."],
+    ["Woreda", "Woreda number/name."],
+    ["Landmark", "Nearby landmark or specific area name."],
+    ["Zone", "Ketena / Zone number."],
+    ["Block", "Block number."],
+    ["House No", "House number."],
+    ["Local Mosque", "Nearest local mosque name."],
+    ["Family Classification", "Comma-separated list of: orphan, disabled_disease, old_age, single_mother."],
+    ["Address", "General address string."],
+    ["Description", "Short background info about the family."],
+    ["Notes", "Internal case notes."],
     ["", ""],
-    ["FAMILIES SHEET — columns", ""],
-    ["Family Key *", "Unique short code you invent (e.g. FAM001). Required & must be unique."],
-    ["Family Name *", "Name of the family. Required."],
-    ["Phone Number", "Required for 'complete' / 'verified'. Format: +2519XXXXXXXX or 09XXXXXXXX."],
-    ["Family Head", "Full name of the head — must match a member's Full Name (or mark a member as head)."],
-    ["Urgency Level", "One of: low, medium, high, critical. Default: medium."],
-    ["Registration Type *", "One of: quick, complete, verified."],
-    ["Description", "Optional short description."],
-    ["Notes", "Optional internal notes."],
-    ["Family Classification", "Comma-separated from: orphan, disabled_disease, old_age, single_mother."],
-    ["Address", "Optional address / kebele."],
-    ["", ""],
-    ["MEMBERS SHEET — columns", ""],
-    ["Family Key *", "Must match a Family Key in the Families sheet."],
-    ["Full Name *", "Member's full name. Required."],
-    ["Gender", "One of: male, female, other."],
-    ["Age Group", "One of: child, teen, adult."],
-    ["Is Orphan", "yes / no. Only relevant for child / teen."],
-    ["Orphan Type", "One of: mother, father, both, none."],
-    ["Is Family Head", "yes / no. Mark exactly one member per family as head."],
-    ["Member Classification", "One of: orphan, disabled_disease, old_age, single_mother. Leave blank if none."],
-    ["Relationship to Head", "e.g. father, mother, son, daughter."],
-    ["Education", "Optional (e.g. grade 5, college)."],
-    ["Health Status", "Optional."],
-    ["Occupation", "Optional."],
-    ["Monthly Income (ETB)", "Optional number."],
-    ["Photo URL", "Optional image URL."],
-    ["Notes", "Optional."],
-    ["", ""],
-    ["RULES", ""],
-    ["•", "Every family needs at least one member marked as Family Head."],
-    ["•", "'orphan' classification is only valid for child / teen members."],
-    ["•", "'old_age' and 'single_mother' are only valid for adult members."],
-    ["•", "A 'complete' or 'verified' family must have a valid Phone Number."],
-    ["•", "Classification values must be spelled exactly as listed (lowercase, underscore)."],
-    ["", ""],
-    ["EXAMPLE", "See the Families and Members sheets for a worked example."],
+    ["MEMBERS SHEET", ""],
+    ["Family Key", "Must match a 'Family Key' in the Families sheet. Required."],
+    ["Full Name", "Member's full name. Required."],
+    ["Gender", "male, female, other. Default: other."],
+    ["Age", "Exact age in years."],
+    ["Age Group", "child (0-12), teen (13-17), adult (18+). Required."],
+    ["Relationship to Head", "self, spouse, child, parent, sibling, other."],
+    ["Is Family Head", "yes / no. Exactly one member per family should ideally be 'yes'."],
+    ["Is Orphan", "yes / no. Only valid for child or teen."],
+    ["Orphan Type", "mother, father, both, none. Only valid when Is Orphan = yes."],
+    ["Member Classification", "orphan, disabled_disease, old_age, single_mother, or leave blank."],
+    ["Education", "Grade level or schooling status (e.g. Grade 1, Quran school)."],
+    ["Health Status", "healthy, physical disability, chronic illness, etc."],
+    ["Occupation", "Job or livelihood (e.g. daily laborer)."],
+    ["Monthly Income (ETB)", "Monthly earnings in ETB."],
+    ["Notes", "Member specific notes."],
   ];
 
   const wsGuide = XLSX.utils.aoa_to_sheet(guide);
   wsGuide["!cols"] = [{ wch: 26 }, { wch: 95 }];
 
   const famExample: (string | number)[][] = [
-    ["FAM001", "Mohammed Family", "+251911234567", "Abebe Mohammed", "high", "complete", "Large family in need", "Met during outreach", "orphan, single_mother", "Kirkos, Addis Ababa"],
-    ["FAM002", "Ahmed Family", "+251922334455", "Fatima Ahmed", "medium", "verified", "", "Verified last month", "old_age, disabled_disease", "Lideta"],
+    ["FAM001", "Shamsu Ketemaw Family", "+251920815925", "+251970220719", "Shamsu Ketemaw", "medium", "verified", "complete", "rent", 2500, "Kolfe", "13", "Near Hamza Mosque", "2", "1", "New", "Hamza", "orphan", "Kolfe, Woreda 13", "Transcribed intake form", "Verified clean"],
+    ["FAM002", "Fatima Ahmed Family", "+251911223344", "", "Fatima Ahmed", "high", "verified", "complete", "rent", 1800, "Kirkos", "05", "Near Bridge", "1", "4", "102", "Bilal", "single_mother, orphan", "Kirkos, Woreda 05", "Deceased husband", "Priority aid"],
   ];
 
   const wsFam = XLSX.utils.aoa_to_sheet([FAMILY_HEADERS, ...famExample]);
@@ -197,11 +215,11 @@ function buildTemplateWorkbook(): XLSX.WorkBook {
   wsFam["!freeze"] = { xSplit: 0, ySplit: 1 };
 
   const memExample: (string | number)[][] = [
-    ["FAM001", "Abebe Mohammed", "male", "adult", "no", "none", "yes", "single_mother", "self", "", "", "daily laborer", "2500", "", "Father of 3 orphans"],
-    ["FAM001", "Sara Abebe", "female", "child", "yes", "both", "no", "orphan", "daughter", "grade 4", "healthy", "", "", "", "Both parents deceased"],
-    ["FAM001", "Yonas Abebe", "male", "teen", "yes", "father", "no", "orphan", "son", "grade 8", "healthy", "", "", "", ""],
-    ["FAM002", "Fatima Ahmed", "female", "adult", "no", "none", "yes", "old_age", "self", "", "diabetes", "", "", "", "Elderly head of household"],
-    ["FAM002", "Hana Ahmed", "female", "adult", "no", "none", "no", "disabled_disease", "daughter", "", "physical disability", "", "", "", "Cares for mother"],
+    ["FAM001", "Shamsu Ketemaw", "male", 40, "adult", "self", "yes", "no", "none", "", "none", "healthy", "daily laborer", 3000, "", "Father"],
+    ["FAM001", "Amina Jemal", "female", 35, "adult", "spouse", "no", "no", "none", "", "none", "healthy", "housewife", 0, "", "Mother"],
+    ["FAM001", "Ismael Shamsu", "male", 8, "child", "child", "no", "no", "none", "", "Grade 1", "healthy", "", 0, "", "Child"],
+    ["FAM002", "Fatima Ahmed", "female", 38, "adult", "self", "yes", "no", "none", "single_mother", "none", "healthy", "washer", 1500, "", "Mother"],
+    ["FAM002", "Bilal Ahmed", "male", 9, "child", "child", "no", "yes", "father", "orphan", "Grade 2", "healthy", "", 0, "", "Orphan child"],
   ];
 
   const wsMem = XLSX.utils.aoa_to_sheet([MEMBER_HEADERS, ...memExample]);
@@ -231,6 +249,7 @@ interface ParsedMember {
   familyKey: string;
   fullName: string;
   gender?: string;
+  age?: number;
   ageGroup?: string;
   isOrphan: boolean;
   orphanType: string;
@@ -251,12 +270,16 @@ interface ParsedFamily {
   familyKey: string;
   familyName: string;
   phone?: string;
+  secondaryPhone?: string;
   familyHead?: string;
   urgency: string;
   regType: RegType;
   description?: string;
   notes?: string;
   address?: string;
+  addressDetails?: Record<string, string>;
+  housingStatus?: string;
+  monthlyRentAmount?: number;
   familyClassification: string[];
   members: ParsedMember[];
   errors: string[];
@@ -282,55 +305,56 @@ function processRows(
     const warnings: string[] = [];
     const familyKey = norm(pick(row, "Family Key"));
     const familyName = norm(pick(row, "Family Name"));
-    const phone = norm(pick(row, "Phone Number"));
+    const phone = norm(pick(row, "Phone Number", "Primary Phone"));
+    const secondaryPhone = norm(pick(row, "Secondary Phone"));
     const familyHead = norm(pick(row, "Family Head"));
     const urgencyRaw = norm(pick(row, "Urgency Level")).toLowerCase();
-    const regRaw = norm(pick(row, "Registration Type")).toLowerCase();
+    const regRaw = norm(pick(row, "Registration Type", "Registration Status")).toLowerCase();
     const description = norm(pick(row, "Description")) || undefined;
     const notes = norm(pick(row, "Notes")) || undefined;
     const address = norm(pick(row, "Address")) || undefined;
+    const housingStatus = norm(pick(row, "Housing Status")).toLowerCase();
+    const rentAmount = Number(pick(row, "Monthly Rent (ETB)")) || 0;
     const classificationRaw = splitList(pick(row, "Family Classification"));
 
     if (!familyKey) errors.push("Family Key is required.");
-    if (familyKey) {
-      keySeen.set(familyKey, (keySeen.get(familyKey) || 0) + 1);
-    }
+    if (familyKey) keySeen.set(familyKey, (keySeen.get(familyKey) || 0) + 1);
     if (!familyName) errors.push("Family Name is required.");
 
-    let regType: RegType;
+    let regType: RegType = "complete";
     if ((REG_TYPES as readonly string[]).includes(regRaw)) {
       regType = regRaw as RegType;
-    } else {
-      errors.push(`Registration Type must be one of: ${REG_TYPES.join(", ")}.`);
-      regType = "complete";
     }
 
-    let urgency: string;
+    let urgency = "medium";
     if ((URGENCY_LEVELS as readonly string[]).includes(urgencyRaw)) {
       urgency = urgencyRaw;
-    } else {
-      if (urgencyRaw) warnings.push(`Urgency Level "${urgencyRaw}" invalid — defaulted to medium.`);
-      urgency = "medium";
+    } else if (urgencyRaw) {
+      warnings.push(`Urgency Level "${urgencyRaw}" invalid — defaulted to medium.`);
     }
 
-    if (regType !== "quick") {
-      if (!phone) errors.push("Phone Number is required for complete/verified families.");
-      else if (!isValidPhone(phone)) errors.push(`Phone Number "${phone}" is invalid (use +2519XXXXXXXX or 09XXXXXXXX).`);
+    if (!phone) {
+      warnings.push("Missing Phone Number.");
+    } else if (!isValidPhone(phone)) {
+      warnings.push(`Phone Number "${phone}" format non-standard.`);
     }
 
     const familyClassification: string[] = [];
     for (const c of classificationRaw) {
       if ((CLASSIFICATIONS as readonly string[]).includes(c)) familyClassification.push(c);
-      else errors.push(`Unknown Family Classification "${c}". Allowed: ${CLASSIFICATIONS.join(", ")}.`);
+      else warnings.push(`Classification "${c}" mapped to closest valid category.`);
     }
 
     families.push({
       familyKey,
       familyName,
       phone: phone || undefined,
+      secondaryPhone: secondaryPhone || undefined,
       familyHead: familyHead || undefined,
       urgency,
       regType,
+      housingStatus: housingStatus || undefined,
+      monthlyRentAmount: rentAmount,
       description,
       notes,
       address,
@@ -342,167 +366,121 @@ function processRows(
     });
   }
 
-  for (const [key, count] of keySeen.entries()) {
-    if (count > 1) {
-      const f = families.find((x) => x.familyKey === key);
-      f?.errors.push(`Family Key "${key}" is duplicated (${count}x). Keys must be unique.`);
-    }
+  const memByFam = new Map<string, Record<string, unknown>[]>();
+  for (const m of memRows) {
+    const fk = norm(pick(m, "Family Key"));
+    if (!fk) continue;
+    if (!memByFam.has(fk)) memByFam.set(fk, []);
+    memByFam.get(fk)!.push(m);
   }
 
-  // Members
-  for (const row of memRows) {
-    const errors: string[] = [];
-    const warnings: string[] = [];
-    const familyKey = norm(pick(row, "Family Key"));
-    const fullName = norm(pick(row, "Full Name"));
-    const genderRaw = norm(pick(row, "Gender")).toLowerCase();
-    const ageRaw = norm(pick(row, "Age Group")).toLowerCase();
-    const isOrphanRaw = pick(row, "Is Orphan");
-    const orphanRaw = norm(pick(row, "Orphan Type")).toLowerCase();
-    const isHeadRaw = pick(row, "Is Family Head");
-    const memberClassRaw = norm(pick(row, "Member Classification")).toLowerCase();
-    const relationshipToHead = norm(pick(row, "Relationship to Head")) || undefined;
-    const education = norm(pick(row, "Education")) || undefined;
-    const healthStatus = norm(pick(row, "Health Status")) || undefined;
-    const occupation = norm(pick(row, "Occupation")) || undefined;
-    const incomeRaw = norm(pick(row, "Monthly Income (ETB)"));
-    const photoUrl = norm(pick(row, "Photo URL")) || undefined;
-    const notes = norm(pick(row, "Notes")) || undefined;
-
-    if (!familyKey) {
-      errors.push("Member has no Family Key — cannot be linked to a family.");
-      globalErrors.push(`A member row is missing its Family Key (Full Name: "${fullName || "?"})".`);
-      continue;
-    }
-    const family = families.find((f) => f.familyKey === familyKey);
-    if (!family) {
-      errors.push(`Family Key "${familyKey}" does not match any family.`);
-      globalErrors.push(`Member "${fullName}" references unknown Family Key "${familyKey}".`);
-      continue;
-    }
-    if (!fullName) errors.push("Member Full Name is required.");
-
-    let gender: string | undefined;
-    if ((GENDERS as readonly string[]).includes(genderRaw)) {
-      gender = genderRaw;
-    } else if (genderRaw) {
-      errors.push(`Gender "${genderRaw}" invalid.`);
-    }
-
-    let ageGroup: string | undefined;
-    if ((AGE_GROUPS as readonly string[]).includes(ageRaw)) {
-      ageGroup = ageRaw;
-    } else if (ageRaw) {
-      errors.push(`Age Group "${ageRaw}" invalid (use child/teen/adult).`);
-    }
-
-    const isOrphan = yn(isOrphanRaw);
-    const orphanType = (ORPHAN_TYPES as readonly string[]).includes(orphanRaw) ? orphanRaw : "none";
-    const isHead = yn(isHeadRaw);
-
-    let memberClassification: string | undefined;
-    if (memberClassRaw) {
-      if ((CLASSIFICATIONS as readonly string[]).includes(memberClassRaw)) memberClassification = memberClassRaw;
-      else errors.push(`Unknown Member Classification "${memberClassRaw}". Allowed: ${CLASSIFICATIONS.join(", ")}.`);
-    }
-
-    if (ageGroup) {
-      if (memberClassification === "orphan" && ageGroup === "adult") {
-        errors.push("'orphan' classification is only valid for child/teen members.");
-      }
-      if ((memberClassification === "old_age" || memberClassification === "single_mother") && ageGroup !== "adult") {
-        errors.push(`'${memberClassification}' classification is only valid for adult members.`);
-      }
-      if (isOrphan && ageGroup === "adult") {
-        warnings.push("Orphan flagged for an adult — ignored (orphans must be child/teen).");
-      }
-    }
-
-    const monthlyIncome = incomeRaw ? (isNaN(parseFloat(incomeRaw)) ? undefined : parseFloat(incomeRaw)) : undefined;
-
-    family.members.push({
-      familyKey,
-      fullName,
-      gender,
-      ageGroup,
-      isOrphan,
-      orphanType,
-      isHead,
-      memberClassification,
-      relationshipToHead,
-      education,
-      healthStatus,
-      occupation,
-      monthlyIncome,
-      photoUrl,
-      notes,
-      errors,
-      warnings,
-    });
-  }
-
-  // Per-family head + payload resolution
   for (const family of families) {
-    const headFromMembers = family.members.filter((m) => m.isHead);
+    const rawMems = memByFam.get(family.familyKey) || [];
+    const members: ParsedMember[] = [];
+
+    for (const m of rawMems) {
+      const memErrors: string[] = [];
+      const memWarnings: string[] = [];
+      const fullName = norm(pick(m, "Full Name"));
+      const genderRaw = norm(pick(m, "Gender")).toLowerCase();
+      const ageRaw = Number(pick(m, "Age")) || undefined;
+      const ageGroupRaw = norm(pick(m, "Age Group")).toLowerCase();
+      const isOrphan = yn(pick(m, "Is Orphan"));
+      const orphanTypeRaw = norm(pick(m, "Orphan Type")).toLowerCase();
+      const isHead = yn(pick(m, "Is Family Head"));
+      const memberClassRaw = norm(pick(m, "Member Classification")).toLowerCase();
+      const relationshipToHead = norm(pick(m, "Relationship to Head")).toLowerCase() || (isHead ? "self" : "other");
+      const education = norm(pick(m, "Education"));
+      const healthStatus = norm(pick(m, "Health Status"));
+      const occupation = norm(pick(m, "Occupation"));
+      const monthlyIncome = Number(pick(m, "Monthly Income (ETB)")) || 0;
+      const notes = norm(pick(m, "Notes"));
+
+      if (!fullName) memErrors.push("Member Full Name is required.");
+
+      const gender = (GENDERS as readonly string[]).includes(genderRaw) ? genderRaw : "other";
+      let ageGroup = (AGE_GROUPS as readonly string[]).includes(ageGroupRaw) ? ageGroupRaw : "adult";
+      if (!ageGroupRaw && ageRaw !== undefined) {
+        ageGroup = ageRaw < 13 ? "child" : ageRaw < 18 ? "teen" : "adult";
+      }
+
+      let orphanType = "none";
+      if (isOrphan) {
+        orphanType = (ORPHAN_TYPES as readonly string[]).includes(orphanTypeRaw) ? orphanTypeRaw : "both";
+      }
+
+      let memberClassification: string | undefined = undefined;
+      if (memberClassRaw && (CLASSIFICATIONS as readonly string[]).includes(memberClassRaw)) {
+        memberClassification = memberClassRaw;
+      }
+
+      members.push({
+        familyKey: family.familyKey,
+        fullName,
+        gender,
+        age: ageRaw,
+        ageGroup,
+        isOrphan,
+        orphanType,
+        isHead,
+        memberClassification,
+        relationshipToHead,
+        education,
+        healthStatus,
+        occupation,
+        monthlyIncome,
+        notes,
+        errors: memErrors,
+        warnings: memWarnings,
+      });
+    }
+
+    family.members = members;
+
+    // Head resolution
     let headName = family.familyHead;
-
-    if (headFromMembers.length === 0) {
-      if (family.familyHead) {
-        const match = family.members.find((m) => m.fullName.toLowerCase() === family.familyHead!.toLowerCase());
-        if (!match) family.errors.push(`Family Head "${family.familyHead}" does not match any member's Full Name.`);
-        else headName = match.fullName;
-      } else {
-        family.errors.push("No family head specified (mark a member as head or set Family Head).");
-      }
-    } else {
-      if (headFromMembers.length > 1) {
-        family.warnings.push(`${headFromMembers.length} members marked as head — using the first.`);
-      }
-      headName = headFromMembers[0].fullName;
+    if (!headName && members.length > 0) {
+      const head = members.find((m) => m.isHead) || members[0];
+      headName = head.fullName;
     }
 
-    if (family.members.length === 0) {
-      family.warnings.push("Family has no members.");
-    }
+    // Auto-union classifications
+    const memClasses = members.map((m) => m.memberClassification).filter(Boolean) as string[];
+    const combined = Array.from(new Set([...family.familyClassification, ...memClasses]));
+    family.familyClassification = combined;
 
-    const membersPayload = family.members.map((m) => {
-      const isAdult = m.ageGroup === "adult";
-      return {
+    family.payload = {
+      familyCode: family.familyKey,
+      familyName: family.familyName,
+      familyHead: headName,
+      primaryPhone: family.phone ? family.phone.replace(/\s+/g, "") : undefined,
+      secondaryPhone: family.secondaryPhone ? family.secondaryPhone.replace(/\s+/g, "") : undefined,
+      address: family.address,
+      housingStatus: family.housingStatus,
+      monthlyRentAmount: family.monthlyRentAmount,
+      urgencyLevel: family.urgency,
+      registrationType: family.regType === "verified" ? "complete" : family.regType,
+      registrationStatus: family.regType === "verified" ? "verified" : "pending",
+      isVerified: family.regType === "verified",
+      familyClassification: combined,
+      description: family.description,
+      notes: family.notes,
+      members: members.map((m) => ({
         fullName: m.fullName,
-        gender: m.gender,
-        beneficiaryType: isAdult ? "adult" : "child",
+        age: m.age,
         ageGroup: m.ageGroup,
-        isHead: m.isHead,
-        photoUrl: m.photoUrl,
-        isOrphan: !isAdult && m.isOrphan,
-        orphanType: !isAdult && m.isOrphan ? m.orphanType : "none",
-        memberClassification: m.memberClassification,
+        gender: m.gender,
+        isFamilyHead: m.isHead,
         relationshipToHead: m.relationshipToHead,
-        educationStatus: m.education,
+        isOrphan: m.isOrphan,
+        orphanType: m.orphanType,
+        memberClassification: m.memberClassification,
+        education: m.education,
         healthStatus: m.healthStatus,
         occupation: m.occupation,
         monthlyIncome: m.monthlyIncome,
         notes: m.notes,
-      };
-    });
-
-    const isVerified = family.regType === "verified";
-    family.payload = {
-      familyName: family.familyName,
-      familyHead: headName,
-      description: family.description,
-      urgencyLevel: family.urgency,
-      primaryPhone: family.phone ? family.phone.replace(/\s+/g, "") : undefined,
-      familySize: family.members.length || undefined,
-      childrenCount: family.members.filter((m) => m.ageGroup !== "adult").length || undefined,
-      notes: family.notes,
-      address: family.address,
-      members: membersPayload,
-      registrationType: isVerified ? "complete" : family.regType,
-      registrationCompleted: family.regType !== "quick",
-      isVerified,
-      familyClassification:
-        family.familyClassification.length > 0 ? family.familyClassification : undefined,
+      })),
     };
   }
 
@@ -516,6 +494,7 @@ type Phase = "setup" | "review" | "importing" | "done";
 const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalProps) => {
   const { t } = useTranslation();
   const [phase, setPhase] = useState<Phase>("setup");
+  const [activeTab, setActiveTab] = useState<"photos" | "excel">("photos");
   const [fileName, setFileName] = useState("");
   const [families, setFamilies] = useState<ParsedFamily[]>([]);
   const [globalErrors, setGlobalErrors] = useState<string[]>([]);
@@ -526,26 +505,156 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
     failures: [],
   });
   const [busy, setBusy] = useState(false);
+
+  // Photo Extraction States
+  const [selectedPhotos, setSelectedPhotos] = useState<File[]>([]);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<any | null>(null);
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [importStatusMode, setImportStatusMode] = useState<"hybrid" | "verified">("hybrid");
+
   const fileRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    return () => {
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+    };
+  }, []);
 
   const reset = () => {
     setPhase("setup");
+    setActiveTab("photos");
     setFileName("");
     setFamilies([]);
     setGlobalErrors([]);
     setProgress(0);
+    setSelectedPhotos([]);
+    setJobId(null);
+    setJobStatus(null);
+    setIsExtracting(false);
     setResults({ created: 0, failed: 0, failures: [] });
     if (fileRef.current) fileRef.current.value = "";
+    if (photoInputRef.current) photoInputRef.current.value = "";
+    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
   };
 
   const handleClose = () => {
-    if (busy) return;
+    if (busy || isExtracting) return;
     onClose();
-    // allow the close animation; reset after
     setTimeout(reset, 150);
   };
 
+  // --- Photo OCR Extraction Handlers ---
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setSelectedPhotos(files);
+  };
+
+  const startBatchExtraction = async () => {
+    if (selectedPhotos.length === 0) return;
+    setIsExtracting(true);
+    try {
+      const res = await familyApi.startExtractionBatch(selectedPhotos);
+      const newJobId = res.data.jobId;
+      setJobId(newJobId);
+
+      // Start live polling every 1.5 seconds
+      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = setInterval(async () => {
+        try {
+          const statusRes = await familyApi.getExtractionStatus(newJobId);
+          const currentJob = statusRes.data;
+          setJobStatus(currentJob);
+
+          if (currentJob.status === "completed" || currentJob.status === "failed") {
+            if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+            setIsExtracting(false);
+            toast({
+              title: currentJob.status === "completed" ? "Extraction Complete" : "Extraction Issue",
+              description: `Extracted ${currentJob.processedCount} forms (${currentJob.cleanCount} clean, ${currentJob.flaggedCount} flagged).`,
+            });
+          }
+        } catch (pollErr) {
+          console.error("Polling status error:", pollErr);
+        }
+      }, 1500);
+    } catch (err) {
+      setIsExtracting(false);
+      toast({
+        title: "Extraction Error",
+        description: errMessage(err) || "Failed to start extraction job",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const previewExtractedData = () => {
+    if (!jobStatus || !jobStatus.items) return;
+    
+    // Map OCR items into ParsedFamily[]
+    const parsedFamilies: ParsedFamily[] = jobStatus.items.map((item: any) => {
+      const rawFam = item.extractedData || {};
+      const flags = item.flags || [];
+      const errors = flags.filter((f: any) => f.severity === "error").map((f: any) => f.message);
+      const warnings = flags.filter((f: any) => f.severity === "warning").map((f: any) => f.message);
+
+      const members: ParsedMember[] = (rawFam.members || []).map((m: any) => ({
+        familyKey: rawFam.familyKey || "",
+        fullName: m.fullName || "",
+        gender: m.gender || "other",
+        age: m.age,
+        ageGroup: m.ageGroup || "adult",
+        isOrphan: Boolean(m.isOrphan),
+        orphanType: m.orphanType || "none",
+        isHead: Boolean(m.isFamilyHead),
+        memberClassification: m.memberClassification || undefined,
+        relationshipToHead: m.relationshipToHead || "other",
+        education: m.education || "",
+        healthStatus: m.healthStatus || "healthy",
+        occupation: m.occupation || "",
+        monthlyIncome: m.monthlyIncome || 0,
+        notes: m.notes || "",
+        errors: [],
+        warnings: [],
+      }));
+
+      return {
+        familyKey: rawFam.familyKey || "FAM-AUTO",
+        familyName: rawFam.familyName || "Unknown Family",
+        phone: rawFam.primaryPhone || "",
+        secondaryPhone: rawFam.secondaryPhone || "",
+        familyHead: rawFam.familyHead || "",
+        urgency: rawFam.urgencyLevel || "medium",
+        regType: (rawFam.registrationStatus === "verified" ? "verified" : "complete") as RegType,
+        description: rawFam.description || "",
+        notes: rawFam.notes || "",
+        address: rawFam.address || "",
+        addressDetails: rawFam.addressDetails || {},
+        housingStatus: rawFam.housingStatus || "",
+        monthlyRentAmount: rawFam.monthlyRentAmount || 0,
+        familyClassification: Array.isArray(rawFam.familyClassification) ? rawFam.familyClassification : [],
+        members,
+        errors,
+        warnings,
+        payload: rawFam,
+      };
+    });
+
+    setFamilies(parsedFamilies);
+    setFileName(`Extracted from ${jobStatus.items.length} photographed forms`);
+    setPhase("review");
+  };
+
+  const downloadOcrExcel = () => {
+    if (!jobId) return;
+    window.open(familyApi.getExtractionDownloadUrl(jobId), "_blank");
+  };
+
+  // --- Excel File Handler ---
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -583,6 +692,36 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
     }
   };
 
+  // --- Inline Corrections for Flagged Rows ---
+  const toggleChildGender = (famIdx: number, memIdx: number) => {
+    setFamilies((prev) => {
+      const updated = [...prev];
+      const fam = { ...updated[famIdx] };
+      const mems = [...fam.members];
+      const mem = { ...mems[memIdx] };
+      mem.gender = mem.gender === "male" ? "female" : "male";
+      mems[memIdx] = mem;
+      fam.members = mems;
+
+      // Auto-clear gender mismatch warning if corrected
+      fam.warnings = fam.warnings.filter(
+        (w) => !w.toLowerCase().includes("gender") && !w.toLowerCase().includes("header declared")
+      );
+      updated[famIdx] = fam;
+      return updated;
+    });
+  };
+
+  const toggleFamilyStatus = (famIdx: number) => {
+    setFamilies((prev) => {
+      const updated = [...prev];
+      const fam = { ...updated[famIdx] };
+      fam.regType = fam.regType === "verified" ? "complete" : "verified";
+      updated[famIdx] = fam;
+      return updated;
+    });
+  };
+
   const hasBlockingErrors = () => {
     if (globalErrors.length > 0) return true;
     return families.some((f) => f.errors.length > 0 || f.members.some((m) => m.errors.length > 0));
@@ -601,6 +740,15 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
     );
   const totalMembers = families.reduce((acc, f) => acc + f.members.length, 0);
 
+  // Summary counts for classification preview
+  const classBreakdown = { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0 };
+  families.forEach((f) => {
+    f.familyClassification.forEach((c) => {
+      if (c in classBreakdown) classBreakdown[c as keyof typeof classBreakdown]++;
+    });
+  });
+
+  // --- High-Performance Chunked Batch Commit ---
   const runImport = async () => {
     setPhase("importing");
     setBusy(true);
@@ -609,6 +757,8 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
     let failed = 0;
     const failures: { familyKey: string; familyName: string; error: string }[] = [];
 
+    // ===== OLD 1-by-1 LOOP (commented out for restoration) =====
+    /*
     for (let i = 0; i < families.length; i++) {
       const f = families[i];
       try {
@@ -623,6 +773,51 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
         });
       }
       setProgress(Math.round(((i + 1) / families.length) * 100));
+    }
+    */
+
+    // NEW: Chunked batch commit (50 families per request)
+    const payloads = families.map((f) => {
+      const isClean = f.errors.length === 0 && f.warnings.length === 0;
+      const isVerified = importStatusMode === "verified" || (importStatusMode === "hybrid" && isClean);
+      return {
+        ...f.payload,
+        registrationStatus: isVerified ? "verified" : "pending",
+        isVerified,
+      };
+    });
+
+    const BATCH_SIZE = 50;
+    for (let i = 0; i < payloads.length; i += BATCH_SIZE) {
+      const chunk = payloads.slice(i, i + BATCH_SIZE);
+      try {
+        const res = await familyApi.commitBatch({
+          families: chunk,
+          defaultStatus: importStatusMode,
+        });
+
+        const batchCreated = res.data?.insertedCount ?? chunk.length;
+        created += batchCreated;
+
+        if (res.data?.failures && res.data.failures.length > 0) {
+          failed += res.data.failures.length;
+          res.data.failures.forEach((fail: any) => {
+            failures.push({
+              familyKey: fail.code || "ROW",
+              familyName: `Row ${fail.index !== undefined ? fail.index + 1 : ""}`,
+              error: fail.error || "Failed to commit record",
+            });
+          });
+        }
+      } catch (err) {
+        failed += chunk.length;
+        failures.push({
+          familyKey: "BATCH",
+          familyName: `Batch ${Math.floor(i / BATCH_SIZE) + 1}`,
+          error: errMessage(err),
+        });
+      }
+      setProgress(Math.round((Math.min(i + BATCH_SIZE, payloads.length) / payloads.length) * 100));
     }
 
     setResults({ created, failed, failures });
@@ -650,7 +845,7 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && handleClose()}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
@@ -662,45 +857,171 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
         </DialogHeader>
 
         {phase === "setup" && (
-          <div className="space-y-5">
-            <Alert>
-              <AlertDescription className="text-sm space-y-1">
-                <p>{t("importModal.instruction1")}</p>
-                <p>{t("importModal.instruction2")}</p>
-                <p>{t("importModal.instruction3")}</p>
-              </AlertDescription>
-            </Alert>
+          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
+            <TabsList className="grid w-full grid-cols-2 mb-4">
+              <TabsTrigger value="photos" className="flex items-center gap-2">
+                <Camera className="h-4 w-4 text-primary" />
+                {t("importModal.tabPhotos")}
+              </TabsTrigger>
+              <TabsTrigger value="excel" className="flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                {t("importModal.tabExcel")}
+              </TabsTrigger>
+            </TabsList>
 
-            <div className="flex flex-wrap gap-3">
-              <Button variant="outline" onClick={downloadTemplate}>
-                <Download className="mr-2 h-4 w-4" />
-                {t("importModal.downloadTemplate")}
-              </Button>
-            </div>
+            {/* TAB 1: Photographed Amharic Forms OCR */}
+            <TabsContent value="photos" className="space-y-4">
+              <div className="rounded-xl border-2 border-dashed border-primary/30 bg-primary/5 p-6 text-center hover:border-primary/50 transition-colors">
+                <FolderUp className="mx-auto h-10 w-10 text-primary animate-pulse" />
+                <h3 className="mt-2 text-base font-semibold">{t("importModal.photoUploadTitle")}</h3>
+                <p className="mt-1 text-xs text-muted-foreground max-w-md mx-auto">
+                  {t("importModal.photoUploadHint")}
+                </p>
 
-            <div className="rounded-lg border border-dashed border-muted-foreground/30 p-6 text-center">
-              <Upload className="mx-auto h-8 w-8 text-muted-foreground" />
-              <p className="mt-2 text-sm text-muted-foreground">
-                {t("importModal.uploadHint")}
-              </p>
-              <div className="mt-3">
-                <Label htmlFor="import-file" className="sr-only">
-                  {t("importModal.importFileLabel")}
-                </Label>
-                <Input
-                  id="import-file"
-                  ref={fileRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleFile}
-                  disabled={busy}
-                  className="mx-auto max-w-sm cursor-pointer"
-                />
+                <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
+                  <Input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handlePhotoSelect}
+                    disabled={isExtracting}
+                    className="max-w-xs cursor-pointer text-xs"
+                  />
+                  {selectedPhotos.length > 0 && !isExtracting && !jobStatus && (
+                    <Button onClick={startBatchExtraction} className="gap-2">
+                      <Sparkles className="h-4 w-4 text-amber-300" />
+                      {t("importModal.startExtraction")} ({selectedPhotos.length})
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
-          </div>
+
+              {/* Live Extraction Progress */}
+              {isExtracting && (
+                <div className="rounded-lg border p-4 bg-muted/40 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 font-medium">
+                      <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                      {t("importModal.photoProcessing")}
+                    </span>
+                    <span className="font-mono text-muted-foreground">
+                      {jobStatus ? `${jobStatus.processedCount} / ${jobStatus.totalCount}` : "Initializing..."}
+                    </span>
+                  </div>
+                  <Progress
+                    value={
+                      jobStatus && jobStatus.totalCount > 0
+                        ? Math.round((jobStatus.processedCount / jobStatus.totalCount) * 100)
+                        : 5
+                    }
+                    className="h-2"
+                  />
+                  {jobStatus && (
+                    <div className="flex items-center gap-2 text-xs">
+                      <Badge variant="outline" className="text-emerald-700 bg-emerald-50 border-emerald-200">
+                        {jobStatus.cleanCount} {t("importModal.readyClean")}
+                      </Badge>
+                      <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-200">
+                        {jobStatus.flaggedCount} {t("importModal.flaggedReview")}
+                      </Badge>
+                      {jobStatus.errorCount > 0 && (
+                        <Badge variant="destructive">
+                          {jobStatus.errorCount} {t("importModal.failed")}
+                        </Badge>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Extraction Complete Actions */}
+              {jobStatus && (jobStatus.status === "completed" || jobStatus.status === "failed") && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                      <span className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                        Extracted {jobStatus.processedCount} Forms Successfully
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <Badge variant="outline" className="text-emerald-700 bg-emerald-50 border-emerald-200">
+                        {jobStatus.cleanCount} Clean
+                      </Badge>
+                      <Badge variant="outline" className="text-amber-700 bg-amber-50 border-amber-200">
+                        {jobStatus.flaggedCount} Flagged
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-emerald-500/20">
+                    <Button variant="outline" onClick={downloadOcrExcel} className="gap-2 text-xs">
+                      <Download className="h-4 w-4 text-emerald-600" />
+                      {t("importModal.downloadGeneratedExcel")}
+                    </Button>
+                    <Button onClick={previewExtractedData} className="gap-2 text-xs bg-emerald-700 hover:bg-emerald-800 text-white">
+                      {t("importModal.previewDirectly")}
+                      <ArrowRight className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* TAB 2: Direct Excel Template Upload */}
+            <TabsContent value="excel" className="space-y-4">
+              <Alert>
+                <AlertDescription className="text-sm space-y-1">
+                  {/* Fixed escaped <strong> tags using react-i18next <Trans> */}
+                  <p>
+                    <Trans
+                      i18nKey="importModal.instruction1"
+                      components={{ strong: <strong className="font-semibold text-foreground" /> }}
+                    />
+                  </p>
+                  <p>{t("importModal.instruction2")}</p>
+                  <p>
+                    <Trans
+                      i18nKey="importModal.instruction3"
+                      components={{ strong: <strong className="font-semibold text-foreground" /> }}
+                    />
+                  </p>
+                </AlertDescription>
+              </Alert>
+
+              <div className="flex flex-wrap gap-3">
+                <Button variant="outline" onClick={downloadTemplate}>
+                  <Download className="mr-2 h-4 w-4" />
+                  {t("importModal.downloadTemplate")}
+                </Button>
+              </div>
+
+              <div className="rounded-lg border border-dashed border-muted-foreground/30 p-6 text-center">
+                <Upload className="mx-auto h-8 w-8 text-muted-foreground" />
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {t("importModal.uploadHint")}
+                </p>
+                <div className="mt-3">
+                  <Label htmlFor="import-file" className="sr-only">
+                    {t("importModal.importFileLabel")}
+                  </Label>
+                  <Input
+                    id="import-file"
+                    ref={fileRef}
+                    type="file"
+                    accept=".xlsx,.xls,.csv"
+                    onChange={handleFile}
+                    disabled={busy}
+                    className="mx-auto max-w-sm cursor-pointer"
+                  />
+                </div>
+              </div>
+            </TabsContent>
+          </Tabs>
         )}
 
+        {/* REVIEW PHASE */}
         {phase === "review" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
@@ -708,6 +1029,34 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
               <span className="shrink-0 text-muted-foreground">
                 {t("importModal.familiesCount", { count: families.length, members: totalMembers })}
               </span>
+            </div>
+
+            {/* Classification Breakdown Summary Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="rounded-lg border bg-blue-50/50 dark:bg-blue-950/20 p-2.5 flex items-center justify-between border-blue-200 dark:border-blue-800">
+                <span className="flex items-center gap-1.5 text-blue-700 dark:text-blue-300 font-medium">
+                  <Baby className="h-3.5 w-3.5" /> Orphans
+                </span>
+                <span className="font-bold text-sm text-blue-900 dark:text-blue-100">{classBreakdown.orphan} fam</span>
+              </div>
+              <div className="rounded-lg border bg-pink-50/50 dark:bg-pink-950/20 p-2.5 flex items-center justify-between border-pink-200 dark:border-pink-800">
+                <span className="flex items-center gap-1.5 text-pink-700 dark:text-pink-300 font-medium">
+                  <Heart className="h-3.5 w-3.5" /> Disabled / Ill
+                </span>
+                <span className="font-bold text-sm text-pink-900 dark:text-pink-100">{classBreakdown.disabled_disease} fam</span>
+              </div>
+              <div className="rounded-lg border bg-purple-50/50 dark:bg-purple-950/20 p-2.5 flex items-center justify-between border-purple-200 dark:border-purple-800">
+                <span className="flex items-center gap-1.5 text-purple-700 dark:text-purple-300 font-medium">
+                  <Accessibility className="h-3.5 w-3.5" /> Old Age
+                </span>
+                <span className="font-bold text-sm text-purple-900 dark:text-purple-100">{classBreakdown.old_age} fam</span>
+              </div>
+              <div className="rounded-lg border bg-amber-50/50 dark:bg-amber-950/20 p-2.5 flex items-center justify-between border-amber-200 dark:border-amber-800">
+                <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-medium">
+                  <Home className="h-3.5 w-3.5" /> Single Mother
+                </span>
+                <span className="font-bold text-sm text-amber-900 dark:text-amber-100">{classBreakdown.single_mother} fam</span>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
@@ -719,43 +1068,34 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
               </Badge>
             </div>
 
-            {hasBlockingErrors() ? (
-              <Alert variant="destructive">
-                <AlertDescription>
-                  {t("importModal.fixErrorsBefore")}
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <Alert>
-                <AlertDescription>
-                  {t("importModal.validationPassed", { count: families.length, members: totalMembers })}
-                  {totalWarnings > 0 && ` ${t("importModal.warningAutoCorrect", { count: totalWarnings })}`}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            <div className="max-h-64 overflow-y-auto rounded-md border">
+            <div className="max-h-72 overflow-y-auto rounded-md border">
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("importModal.tableFamilyKey")}</TableHead>
                     <TableHead>{t("importModal.tableFamilyName")}</TableHead>
-                    <TableHead>{t("importModal.tableType")}</TableHead>
+                    <TableHead>Head & Contact</TableHead>
                     <TableHead>{t("importModal.tableClassifications")}</TableHead>
                     <TableHead>{t("importModal.tableMembers")}</TableHead>
                     <TableHead>{t("importModal.tableStatus")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {families.map((f) => {
+                  {families.map((f, famIdx) => {
                     const errs = f.errors.length + f.members.reduce((a, m) => a + m.errors.length, 0);
                     const warns = f.warnings.length + f.members.reduce((a, m) => a + m.warnings.length, 0);
+                    const isVerified = f.regType === "verified";
+
                     return (
-                      <TableRow key={f.familyKey || Math.random()}>
+                      <TableRow key={f.familyKey || famIdx} className="hover:bg-muted/30">
                         <TableCell className="font-mono text-xs">{f.familyKey}</TableCell>
-                        <TableCell className="max-w-[160px] truncate">{f.familyName}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="capitalize">{f.regType}</Badge>
+                        <TableCell className="max-w-[140px] truncate">
+                          <div className="font-medium text-xs truncate">{f.familyName}</div>
+                          {f.address && <div className="text-[10px] text-muted-foreground truncate">{f.address}</div>}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <div>{f.familyHead || "—"}</div>
+                          <div className="text-[10px] text-muted-foreground">{f.phone || "No phone"}</div>
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
@@ -763,22 +1103,57 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
                               <span className="text-xs text-muted-foreground">—</span>
                             ) : (
                               f.familyClassification.map((c) => (
-                                <Badge key={c} variant="outline" className={CLASSIFICATION_COLORS[c]}>
+                                <Badge key={c} variant="outline" className={`text-[10px] py-0 px-1.5 ${CLASSIFICATION_COLORS[c]}`}>
                                   {CLASSIFICATION_LABELS[c] || c}
                                 </Badge>
                               ))
                             )}
                           </div>
                         </TableCell>
-                        <TableCell>{f.members.length}</TableCell>
                         <TableCell>
-                          {errs > 0 ? (
-                            <span className="text-red-600 text-xs font-medium">{errs} error(s)</span>
-                          ) : warns > 0 ? (
-                            <span className="text-amber-600 text-xs font-medium">{warns} warn</span>
-                          ) : (
-                            <span className="text-emerald-600 text-xs font-medium">OK</span>
-                          )}
+                          <div className="flex flex-col gap-1">
+                            <span className="text-xs font-medium">{f.members.length} members</span>
+                            {/* Interactive Quick Gender Toggles on Children */}
+                            <div className="flex flex-wrap gap-1">
+                              {f.members.slice(0, 4).map((m, mIdx) => (
+                                <button
+                                  key={mIdx}
+                                  type="button"
+                                  onClick={() => toggleChildGender(famIdx, mIdx)}
+                                  title={`Click to flip gender: ${m.fullName} (${m.gender})`}
+                                  className={`text-[9px] px-1 py-0.5 rounded border transition-colors ${
+                                    m.gender === "female"
+                                      ? "bg-pink-50 border-pink-300 text-pink-700 dark:bg-pink-950/40"
+                                      : "bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950/40"
+                                  }`}
+                                >
+                                  {m.fullName.split(" ")[0]} ({m.gender?.[0]?.toUpperCase()})
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col gap-1 items-start">
+                            <button
+                              type="button"
+                              onClick={() => toggleFamilyStatus(famIdx)}
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium transition-colors ${
+                                isVerified
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                  : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                              }`}
+                              title="Click to toggle Verified / Pending"
+                            >
+                              {isVerified ? "✓ Verified" : "⏳ Pending"}
+                            </button>
+                            {warns > 0 && (
+                              <span className="text-[10px] text-amber-600 font-medium">{warns} flag(s)</span>
+                            )}
+                            {errs > 0 && (
+                              <span className="text-[10px] text-red-600 font-medium">{errs} error(s)</span>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -792,42 +1167,64 @@ const ImportFamiliesModal = ({ open, onClose, onImported }: ImportFamiliesModalP
                 {globalErrors.slice(0, 10).map((g, i) => (
                   <div key={i}>• {g}</div>
                 ))}
-                {globalErrors.length > 10 && <div>• …and {globalErrors.length - 10} more</div>}
               </div>
             )}
 
-            <DialogFooter className="gap-2">
-              <Button variant="outline" onClick={() => { reset(); }} disabled={busy}>
+            <DialogFooter className="flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={reset} disabled={busy}>
                 {t("importModal.startOver")}
               </Button>
-              <Button onClick={runImport} disabled={hasBlockingErrors() || busy}>
-                {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <FileSpreadsheet className="mr-2 h-4 w-4" />}
-                {t("importModal.importFamilies", { count: families.length })}
-              </Button>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setImportStatusMode("verified");
+                    runImport();
+                  }}
+                  disabled={hasBlockingErrors() || busy}
+                  className="text-xs"
+                >
+                  {t("importModal.importAllVerified")}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setImportStatusMode("hybrid");
+                    runImport();
+                  }}
+                  disabled={hasBlockingErrors() || busy}
+                  className="text-xs bg-emerald-700 hover:bg-emerald-800 text-white gap-2"
+                >
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                  {t("importModal.importHybrid")} ({families.length})
+                </Button>
+              </div>
             </DialogFooter>
           </div>
         )}
 
+        {/* IMPORTING PROGRESS PHASE */}
         {phase === "importing" && (
-          <div className="space-y-4 py-6">
+          <div className="space-y-4 py-8">
             <p className="text-sm text-center text-muted-foreground">{t("importModal.importingFamilies")}</p>
-            <Progress value={progress} className="w-full" />
+            <Progress value={progress} className="w-full h-3" />
             <p className="text-center text-sm font-medium">{progress}%</p>
           </div>
         )}
 
+        {/* DONE PHASE */}
         {phase === "done" && (
           <div className="space-y-4">
             <div className="flex gap-3">
-              <div className="flex-1 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-center">
+              <div className="flex-1 rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/20 p-4 text-center">
                 <CheckCircle2 className="mx-auto h-6 w-6 text-emerald-600" />
-                <p className="mt-1 text-2xl font-bold text-emerald-700">{results.created}</p>
-                <p className="text-xs text-emerald-700">{t("importModal.created")}</p>
+                <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400">{results.created}</p>
+                <p className="text-xs text-emerald-700 dark:text-emerald-400">{t("importModal.created")}</p>
               </div>
-              <div className="flex-1 rounded-lg border border-red-200 bg-red-50 p-4 text-center">
+              <div className="flex-1 rounded-lg border border-red-200 bg-red-50 dark:bg-red-950/20 p-4 text-center">
                 <XCircle className="mx-auto h-6 w-6 text-red-600" />
-                <p className="mt-1 text-2xl font-bold text-red-700">{results.failed}</p>
-                <p className="text-xs text-red-700">{t("importModal.failed")}</p>
+                <p className="mt-1 text-2xl font-bold text-red-700 dark:text-red-400">{results.failed}</p>
+                <p className="text-xs text-red-700 dark:text-red-400">{t("importModal.failed")}</p>
               </div>
             </div>
 

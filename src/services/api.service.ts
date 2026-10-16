@@ -311,6 +311,12 @@ import type {
   DonationTrend,
   TopDonor,
   RecentActivity,
+  DashboardTrendPoint,
+  UrgentFamily,
+  DashboardAnalyticsRange,
+  DashboardAnalyticsResponse,
+  AdminUser,
+  AuditLogEntry,
 } from '@/types/api';
 
 // Auth API
@@ -370,6 +376,41 @@ export const familyApi = {
     return api.post<{ url: string; filename: string }>('/upload/family-document', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+  },
+
+  // ===== BULK IMPORT & OCR EXTRACTION ENDPOINTS =====
+  commitBatch: (data: { families: any[]; defaultStatus?: string }) =>
+    api.post<{ success: boolean; total: number; insertedCount: number; failedCount: number; failures: any[] }>(
+      '/families/import/commit-batch',
+      data
+    ),
+
+  startExtractionBatch: (files: File[]) => {
+    const formData = new FormData();
+    files.forEach((f) => formData.append('photos', f));
+    return api.post<{ success: boolean; jobId: string; totalCount: number; status: string }>(
+      '/families/import/extract-batch',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+  },
+
+  getExtractionStatus: (jobId: string) =>
+    api.get<{
+      jobId: string;
+      status: string;
+      totalCount: number;
+      processedCount: number;
+      cleanCount: number;
+      flaggedCount: number;
+      errorCount: number;
+      completedAt?: string;
+      items: any[];
+    }>(`/families/import/extract-status/${jobId}`),
+
+  getExtractionDownloadUrl: (jobId: string) => {
+    const base = import.meta.env.VITE_API_URL || '';
+    return `${base}/api/families/import/extract-download/${jobId}`;
   },
 };
 
@@ -562,6 +603,13 @@ export const dashboardApi = {
   
   getRecentActivities: (params?: { limit?: number }) =>
     api.get<RecentActivity[]>('/dashboard/recent-activities', { params }),
+
+  getTrends: (params?: { range?: 'week' | 'month' }) =>
+    api.get<DashboardTrendPoint[]>('/dashboard/trends', { params }),
+
+  getUrgentFamilies: (params?: { limit?: number }) =>
+    api.get<UrgentFamily[]>('/dashboard/urgent-families', { params }),
+
   getAnalytics: (params: { range: DashboardAnalyticsRange }) =>
     api.get<DashboardAnalyticsResponse>("/dashboard/analytics", { params }),
 };
@@ -630,6 +678,16 @@ export const reportsApi = {
 // Hero stats API — public endpoint powering the landing hero's live
 // AMANA / OS panel. No auth required.
 import type { HeroStats } from '@/types/api';
+
+// Admin & Settings API
+export const adminApi = {
+  getUsers: () => api.get<AdminUser[]>('/admin/users'),
+  updateUserRole: (id: string, role: string) => api.put<{ message: string; user: AdminUser }>(`/admin/users/${id}/role`, { role }),
+  updateUserStatus: (id: string, isActive: boolean) => api.put<{ message: string; user: AdminUser }>(`/admin/users/${id}/status`, { isActive }),
+  getAuditLogs: () => api.get<AuditLogEntry[]>('/admin/audit-log'),
+  revertAuditLog: (id: string, reason?: string) =>
+    api.post<{ message: string; log: AuditLogEntry; reversalLog: AuditLogEntry }>(`/admin/audit-log/${id}/revert`, { reason }),
+};
 
 export const heroApi = {
   getStats: () => api.get<HeroStats>('/hero-stats'),
