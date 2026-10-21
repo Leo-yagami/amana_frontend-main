@@ -12,6 +12,7 @@ import {
   ChevronUp,
   ChevronRight,
   Download,
+  Loader2,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -41,6 +42,7 @@ import {
 
 import { familyApi, dashboardApi } from "@/services/api.service";
 import { Family, FamilyFilters } from "@/types/api";
+import { exportFamiliesToExcel } from "@/utils/familyExport";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -87,6 +89,10 @@ import {
 import { cn } from "@/lib/utils";
 
 import RegistrationStatusBadge from "@/components/RegistrationStatusBadge";
+import FamilyVerificationModal from "./components/verification/FamilyVerificationModal";
+import BatchVerificationWizardModal from "./components/verification/BatchVerificationWizardModal";
+import { useFamilyStatusMutations } from "./components/verification/useFamilyStatusMutations";
+import { calculateClassificationStats } from "@/utils/classificationStats";
 import FamilyClassificationBadge from "@/components/FamilyClassificationBadge";
 import QuickFamilyRegistrationModal from "./components/QuickFamilyRegistrationModal";
 import ImportFamiliesModal from "./components/ImportFamiliesModal";
@@ -1108,6 +1114,7 @@ const Families2 = () => {
   /* ── Modals & floating toolbar state ──────────────────────────────────── */
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [showInsights, setShowInsights] = useState(true);
   const [isAccordionOpen, setIsAccordionOpen] = useState(true);
   const [isInsightsMounted, setIsInsightsMounted] = useState(true);
@@ -1253,11 +1260,11 @@ const Families2 = () => {
     });
   };
 
-  /* ── Verification dialog state ────────────────────────────────────────── */
+  /* ── Verification dialog & batch state ────────────────────────────────── */
   const [verifyDialogFamily, setVerifyDialogFamily] = useState<Family | null>(null);
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
-  const [selectedClassification, setSelectedClassification] = useState<string[]>([]);
-  const [classificationMemberIds, setClassificationMemberIds] = useState<Record<string, string[]>>({});
+  const [batchWizardOpen, setBatchWizardOpen] = useState(false);
+  const { revertToPending, batchRevertToPending } = useFamilyStatusMutations();
 
   /* ── Data fetching (unchanged) ────────────────────────────────────────── */
   const { data: familiesData, isLoading } = useQuery({
@@ -1299,74 +1306,31 @@ const Families2 = () => {
     });
   }, [families, sortOrder]);
 
-  const classificationStats = useMemo(() => {
-    const counts = { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0, mixed: 0 };
-    const memberCounts = { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0, mixed: 0, totalMembers: 0 };
+  const calculatedLocalStats = useMemo(() => calculateClassificationStats(families), [families]);
 
-    if (!families || families.length === 0) {
-      const fallback = overview?.families?.classifications || { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0 };
-      return {
-        counts: { ...fallback, mixed: 0 },
-        memberCounts,
-      };
-    }
+  const stats = useMemo(() => {
+    const ov = overview?.families;
+    const ovClasses = ov?.classifications;
 
-    families.forEach((family: Family) => {
-      const classSet = new Set<string>();
-
-      if (Array.isArray((family as any).classifications)) {
-        (family as any).classifications.forEach((c: any) => {
-          if (typeof c === "string") classSet.add(c);
-          else if (c?.key) classSet.add(c.key);
-        });
-      }
-      if ((family as any).classification) {
-        classSet.add((family as any).classification);
-      }
-
-      (family.members || []).forEach((member: any) => {
-        memberCounts.totalMembers++;
-        const mc = member.memberClassification;
-        if (mc) classSet.add(mc);
-      });
-
-      const uniqueClasses = Array.from(classSet);
-
-      if (uniqueClasses.length > 1) {
-        counts.mixed++;
-        (family.members || []).forEach(() => {
-          memberCounts.mixed++;
-        });
-      } else if (uniqueClasses.length === 1) {
-        const key = uniqueClasses[0] as keyof typeof counts;
-        if (key in counts) {
-          counts[key]++;
-          (family.members || []).forEach(() => {
-            memberCounts[key]++;
-          });
-        }
-      } else if ((family as any).registrationStatus === "verified") {
-        counts.orphan++;
-      }
-    });
-
-    return { counts, memberCounts };
-  }, [families, overview]);
-
-  const stats = useMemo(
-    () => ({
-      total: overview?.families?.total ?? totalCount ?? 0,
-      verified: overview?.families?.verified ?? 0,
-      pending: overview?.families?.pending ?? 0,
-      incomplete: overview?.families?.incomplete ?? 0,
-      urgent: overview?.families?.urgent ?? 0,
-      classifications: overview?.families?.classifications ?? classificationStats.counts,
-    }),
-    [overview, totalCount, classificationStats]
-  );
+    return {
+      total: ov?.total ?? totalCount ?? 0,
+      verified: ov?.verified ?? calculatedLocalStats.totalVerified,
+      pending: ov?.pending ?? 0,
+      incomplete: ov?.incomplete ?? 0,
+      urgent: ov?.urgent ?? 0,
+      classifications: ovClasses
+        ? {
+            orphan: ovClasses.orphan || 0,
+            disabled_disease: ovClasses.disabled_disease || 0,
+            old_age: ovClasses.old_age || 0,
+            single_mother: ovClasses.single_mother || 0,
+            mixed: ovClasses.mixed || 0,
+          }
+        : calculatedLocalStats.counts,
+    };
+  }, [overview, totalCount, calculatedLocalStats]);
 
   const memberClassificationStats = useMemo(() => {
-    // ===== NEW: Prefer global database-wide member classifications from backend =====
     if (overview?.families?.memberClassifications) {
       return {
         orphan: overview.families.memberClassifications.orphan || 0,
@@ -1377,32 +1341,13 @@ const Families2 = () => {
         totalMembers: overview.families.memberClassifications.totalMembers || 0,
       };
     }
+    return calculatedLocalStats.memberCounts;
+  }, [overview, calculatedLocalStats]);
 
-    // ===== OLD (commented out for restoration): page-scoped count =====
-    /*
-    const counts = { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0 };
-    let totalMembers = 0;
-    families.forEach((family: Family) => {
-      (family.members || []).forEach((member: any) => {
-        totalMembers++;
-        const mc = member.memberClassification;
-        if (mc && mc in counts) counts[mc as keyof typeof counts]++;
-      });
-    });
-    return { ...counts, totalMembers };
-    */
-
-    const counts = { orphan: 0, disabled_disease: 0, old_age: 0, single_mother: 0, mixed: 0 };
-    let totalMembers = 0;
-    families.forEach((family: Family) => {
-      (family.members || []).forEach((member: any) => {
-        totalMembers++;
-        const mc = member.memberClassification;
-        if (mc && mc in counts) counts[mc as keyof typeof counts]++;
-      });
-    });
-    return { ...counts, totalMembers };
-  }, [families, overview]);
+  const selectedBatchFamilies = useMemo(
+    () => families.filter((f: Family) => selectedIds.has(f._id)),
+    [families, selectedIds]
+  );
   /* ── Row / card entrance stagger ──────────────────────────────────────── */
   useLayoutEffect(() => {
     if (reducedMotion) return;
@@ -1618,59 +1563,8 @@ const Families2 = () => {
 
   const handleVerify = useCallback((family: Family) => {
     setVerifyDialogFamily(family);
-    const existingClasses = (family as any).familyClassification && (family as any).familyClassification.length > 0
-      ? (family as any).familyClassification
-      : [];
-    const initialMemberClassMap: Record<string, string[]> = {};
-    (family.members || []).forEach((m: any, idx: number) => {
-      const cls = m.memberClassification;
-      if (cls) {
-        if (!initialMemberClassMap[cls]) initialMemberClassMap[cls] = [];
-        initialMemberClassMap[cls].push(m._id || m.id || `__idx_${idx}`);
-      }
-    });
-    setSelectedClassification(existingClasses);
-    setClassificationMemberIds(initialMemberClassMap);
     setVerifyDialogOpen(true);
   }, []);
-
-  const handleVerifyWithClassification = async () => {
-    if (!verifyDialogFamily) return;
-    try {
-      const memberClassMap: Record<string, string> = {};
-      Object.entries(classificationMemberIds).forEach(([cls, ids]) => {
-        ids.forEach((id) => { memberClassMap[id] = cls; });
-      });
-
-      const membersPayload = (verifyDialogFamily.members || []).map((m: any, idx: number) => {
-        const memberId = m._id || m.id || `__idx_${idx}`;
-        return {
-          fullName: m.fullName,
-          gender: m.gender || undefined,
-          ageGroup: m.ageGroup,
-          beneficiaryType: m.beneficiaryType || (m.ageGroup === "adult" ? "adult" : "child"),
-          photoUrl: m.photoUrl || undefined,
-          isOrphan: m.isOrphan || false,
-          orphanType: m.orphanType || "none",
-          memberClassification: memberClassMap[memberId] !== undefined ? memberClassMap[memberId] : null,
-        };
-      });
-
-      await familyApi.update(verifyDialogFamily._id, {
-        isVerified: true,
-        registrationStatus: "verified",
-        familyClassification: selectedClassification.length > 0 ? selectedClassification : [],
-        members: membersPayload,
-      });
-      toast({ title: t("common.success") || "Verified", description: "Family status updated to Verified." });
-      setVerifyDialogOpen(false);
-      setVerifyDialogFamily(null);
-      queryClient.invalidateQueries({ queryKey: ["families"] });
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-    } catch (error: any) {
-      toast({ title: "Error", description: error?.response?.data?.message || "Could not verify family", variant: "destructive" });
-    }
-  };
 
   const handleBulkStatusUpdate = async (status: string) => {
     if (selectedIds.size === 0) return;
@@ -1693,6 +1587,7 @@ const Families2 = () => {
     }
   };
 
+  /* ===== PREVIOUS CSV EXPORT (commented for easy restoration) =====
   const handleExportCSV = () => {
     const exportData = selectedIds.size > 0 ? families.filter((f: Family) => selectedIds.has(f._id)) : families;
     const csvContent = [
@@ -1717,6 +1612,60 @@ const Families2 = () => {
     a.download = `families-export-${new Date().toISOString().split("T")[0]}.csv`;
     a.click();
   };
+  ===== END PREVIOUS CSV EXPORT ===== */
+
+  const handleExportExcel = async () => {
+    try {
+      setIsExporting(true);
+      let exportData: Family[] = [];
+
+      if (selectedIds.size > 0) {
+        exportData = families.filter((f: Family) => selectedIds.has(f._id));
+      } else {
+        // Complete backup: fetch all matching records without pagination limit (up to 10,000)
+        try {
+          const response = await familyApi.getAll({ ...filters, page: 1, limit: 10000 });
+          const fetched = response?.data?.[0]?.data;
+          if (Array.isArray(fetched) && fetched.length > 0) {
+            exportData = fetched;
+          } else {
+            exportData = families;
+          }
+        } catch (fetchErr) {
+          console.warn("Failed to fetch full families list for backup, exporting current view:", fetchErr);
+          exportData = families;
+        }
+      }
+
+      if (!exportData || exportData.length === 0) {
+        toast({
+          title: "Export Notice",
+          description: "No family records available to export.",
+        });
+        return;
+      }
+
+      const dateStr = new Date().toISOString().split("T")[0];
+      const filename = `amana-families-backup-${dateStr}.xlsx`;
+      exportFamiliesToExcel(exportData, filename);
+
+      toast({
+        title: "Backup Exported",
+        description: `Successfully exported ${exportData.length} families in template-compatible Excel format.`,
+      });
+    } catch (error) {
+      console.error("Export error:", error);
+      toast({
+        title: "Export Failed",
+        description: "Failed to generate Excel backup. Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleExportCSV = handleExportExcel; // Backwards compatibility alias
 
   const resetFilters = () => setFilters({ page: 1, limit: 50, search: "" });
 
@@ -1731,6 +1680,9 @@ const Families2 = () => {
       ];
       if (family.registrationStatus !== "verified") {
         actions.push({ key: "verify", label: "Verify Family", icon: CheckCircle2, tone: "success", run: () => handleVerify(family) });
+      } else {
+        actions.push({ key: "edit_classification", label: "Edit Classification", icon: CheckCircle2, tone: "success", run: () => handleVerify(family) });
+        actions.push({ key: "mark_pending", label: "Mark as Pending", icon: Clock, tone: "default", run: () => revertToPending(family) });
       }
       actions.push({ key: "delete", label: "Delete", icon: Trash2, tone: "destructive", run: () => handleDelete(family._id) });
       return actions;
@@ -1816,9 +1768,19 @@ const Families2 = () => {
                 {showInsights ? <ChevronUp className="w-4 h-4 mr-1.5" /> : <ChevronDown className="w-4 h-4 mr-1.5" />}
                 {showInsights ? "Hide Metrics" : "Show Metrics"}
               </Button>
-              <Button variant="outline" size="sm" onClick={handleExportCSV} className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium">
-                <Download className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
-                Export
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium"
+              >
+                {isExporting ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-muted-foreground" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+                )}
+                {isExporting ? "Exporting..." : "Export"}
               </Button>
               <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)} className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium">
                 <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
@@ -1851,8 +1813,17 @@ const Families2 = () => {
                 <DropdownMenuItem onClick={() => setShowImportModal(true)} className="rounded-lg cursor-pointer min-h-[44px]">
                   <FileSpreadsheet className="mr-2 h-4 w-4 opacity-70" /> Import
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={handleExportCSV} className="rounded-lg cursor-pointer min-h-[44px]">
-                  <Download className="mr-2 h-4 w-4 opacity-70" /> Export CSV
+                <DropdownMenuItem
+                  onClick={handleExportExcel}
+                  disabled={isExporting}
+                  className="rounded-lg cursor-pointer min-h-[44px]"
+                >
+                  {isExporting ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin opacity-70" />
+                  ) : (
+                    <Download className="mr-2 h-4 w-4 opacity-70" />
+                  )}
+                  Export Excel (.xlsx)
                 </DropdownMenuItem>
                 <DropdownMenuSeparator className="bg-border/40 my-1" />
                 <DropdownMenuItem
@@ -2487,25 +2458,42 @@ const Families2 = () => {
               {/* 3 primary bulk actions, thumb-sized, ≥8px apart */}
               <div className="grid grid-cols-3 gap-2">
                 <Button
-                  onClick={() => handleBulkStatusUpdate("verified")}
+                  onClick={() => {
+                    if (selectedIds.size === 1) {
+                      const fam = families.find((f: Family) => selectedIds.has(f._id));
+                      if (fam) handleVerify(fam);
+                    } else if (selectedIds.size >= 2) {
+                      setBatchWizardOpen(true);
+                    }
+                  }}
                   className="h-12 flex-col gap-0.5 rounded-xl bg-success/10 text-success hover:bg-success/20 active:bg-success/25 text-[11px] font-semibold shadow-none border border-success/25"
                 >
                   <CheckCircle className="h-4 w-4" />
                   Verify
                 </Button>
                 <Button
-                  onClick={() => handleBulkStatusUpdate("pending")}
+                  onClick={async () => {
+                    const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
+                    await batchRevertToPending(toRevert);
+                    setSelectedIds(new Set());
+                    setSelectionMode(false);
+                  }}
                   className="h-12 flex-col gap-0.5 rounded-xl bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 active:bg-amber-500/25 text-[11px] font-semibold shadow-none border border-amber-500/25"
                 >
                   <Clock className="h-4 w-4" />
                   Pending
                 </Button>
                 <Button
-                  onClick={handleExportCSV}
+                  onClick={handleExportExcel}
+                  disabled={isExporting}
                   variant="outline"
                   className="h-12 flex-col gap-0.5 rounded-xl border-border text-[11px] font-semibold text-foreground active:bg-muted"
                 >
-                  <Download className="h-4 w-4 text-muted-foreground" />
+                  {isExporting ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                  ) : (
+                    <Download className="h-4 w-4 text-muted-foreground" />
+                  )}
                   Export
                 </Button>
               </div>
@@ -2522,7 +2510,14 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => handleBulkStatusUpdate("verified")}
+                onClick={() => {
+                  if (selectedIds.size === 1) {
+                    const fam = families.find((f: Family) => selectedIds.has(f._id));
+                    if (fam) handleVerify(fam);
+                  } else if (selectedIds.size >= 2) {
+                    setBatchWizardOpen(true);
+                  }
+                }}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
               >
@@ -2531,7 +2526,12 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => handleBulkStatusUpdate("pending")}
+                onClick={async () => {
+                  const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
+                  await batchRevertToPending(toRevert);
+                  setSelectedIds(new Set());
+                  setSelectionMode(false);
+                }}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
               >
@@ -2540,11 +2540,17 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={handleExportCSV}
+                onClick={handleExportExcel}
+                disabled={isExporting}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
               >
-                <Download className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" /> Export
+                {isExporting ? (
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-muted-foreground" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+                )}
+                Export
               </Button>
               <div className="h-4 w-px bg-border/60 relative z-10" />
               <Button
@@ -2598,7 +2604,7 @@ const Families2 = () => {
           >
             <Heart className="w-3.5 h-3.5 mr-1.5 text-pink-500" /> Support
           </Button>
-          {displayContextFamily.registrationStatus !== "verified" && (
+          {displayContextFamily.registrationStatus !== "verified" ? (
             <Button
               size="sm"
               variant="ghost"
@@ -2608,6 +2614,27 @@ const Families2 = () => {
             >
               <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-success" /> Verify
             </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { handleVerify(displayContextFamily); setContextMenuFamily(null); }}
+                onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)}
+                className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 mr-1.5 text-success" /> Edit Class
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => { revertToPending(displayContextFamily); setContextMenuFamily(null); }}
+                onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)}
+                className="relative z-10 h-8 text-xs text-amber-500 hover:bg-transparent rounded-full font-medium"
+              >
+                <Clock className="w-3.5 h-3.5 mr-1.5 text-amber-500" /> Pending
+              </Button>
+            </>
           )}
           <div className="h-4 w-px bg-border/60 relative z-10" />
           <Button
@@ -2793,187 +2820,22 @@ const Families2 = () => {
         />
       )}
 
-      {/* ══ VERIFY DIALOG — full-height sheet on mobile, centred card at sm+ ══ */}
-      <AlertDialog open={verifyDialogOpen} onOpenChange={setVerifyDialogOpen}>
-        <AlertDialogContent
-          className={cn(
-            "border border-primary/20 bg-card/95 shadow-2xl backdrop-blur-2xl overflow-hidden",
-            // Mobile: bottom-anchored, full-height sheet with its own grid column.
-            // 4 rows: grabber, header, scrollable body, sticky footer.
-            "left-0 right-0 top-auto bottom-0 max-w-none w-full translate-x-0 translate-y-0",
-            "h-[92svh] rounded-t-3xl rounded-b-none grid-rows-[auto_auto_1fr_auto] gap-0 p-0",
-            // sm+: back to the original centred dialog with auto rows.
-            "sm:left-[50%] sm:top-[50%] sm:bottom-auto sm:h-auto sm:max-h-[90svh] sm:w-full sm:max-w-xl",
-            "sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-3xl sm:p-6 md:p-7 sm:gap-4 sm:grid-rows-none"
-          )}
-        >
-          <div className="sm:hidden">
-            <SheetHandle onClose={() => setVerifyDialogOpen(false)} />
-          </div>
+      {/* ══ VERIFICATION & BATCH WIZARD MODALS ══ */}
+      <FamilyVerificationModal
+        family={verifyDialogFamily}
+        open={verifyDialogOpen}
+        onOpenChange={setVerifyDialogOpen}
+      />
 
-          <AlertDialogHeader className="space-y-2 text-left px-5 pt-3 pb-3 sm:p-0 border-b border-border/40 sm:border-b-0">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 shrink-0 rounded-2xl bg-success/10 border border-success/20 flex items-center justify-center text-success shadow-inner">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <div className="min-w-0">
-                <AlertDialogTitle className="text-lg sm:text-xl font-bold tracking-tight">Verify Family Profile</AlertDialogTitle>
-                <p className="text-xs text-muted-foreground">
-                  Confirming <span className="font-semibold text-foreground">{verifyDialogFamily?.familyName}</span> ({verifyDialogFamily?.familyCode}) &middot; {verifyDialogFamily?.members?.length || 0} registered members
-                </p>
-              </div>
-            </div>
-            <AlertDialogDescription className="text-xs text-muted-foreground pt-1">
-              Select social aid classification categories and assign individual family members:
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {/* Scrollable body — fills the sheet on mobile, capped on desktop */}
-          <div
-            className="min-h-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 sm:px-1 sm:max-h-[60vh]"
-            data-lenis-prevent
-          >
-            {[
-              { id: "orphan", title: "Orphan Family", subtitle: "Families with orphaned children requiring aid", icon: Baby, color: "text-blue-500", bg: "bg-blue-500/10 border-blue-500/20" },
-              { id: "disabled_disease", title: "Disabled / Illness", subtitle: "Family head or member living with chronic illness", icon: Heart, color: "text-pink-500", bg: "bg-pink-500/10 border-pink-500/20" },
-              { id: "old_age", title: "Elderly Head", subtitle: "Senior citizen household without primary earner", icon: Accessibility, color: "text-purple-500", bg: "bg-purple-500/10 border-purple-500/20" },
-              { id: "single_mother", title: "Single Mother", subtitle: "Single mother leading household needing support", icon: Home, color: "text-amber-500", bg: "bg-amber-500/10 border-amber-500/20" },
-            ].map(({ id, title, subtitle, icon: Icon, color, bg }) => {
-              const isSelected = selectedClassification.includes(id);
-              const familyMembers = verifyDialogFamily?.members || [];
-              const assignedCount = classificationMemberIds[id]?.length || 0;
-
-              return (
-                <div key={id} className={`rounded-2xl border transition-all duration-200 overflow-hidden ${isSelected ? "border-primary/40 bg-card shadow-sm ring-1 ring-primary/20" : "border-border/40 bg-muted/20 hover:border-border hover:bg-muted/30"}`}>
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      if (isSelected) {
-                        setSelectedClassification((prev) => prev.filter((v) => v !== id));
-                        setClassificationMemberIds((prev) => {
-                          const { [id]: _, ...rest } = prev;
-                          return rest;
-                        });
-                      } else {
-                        setSelectedClassification((prev) => [...prev, id]);
-                      }
-                    }}
-                    className="flex min-h-[56px] w-full items-start gap-3 p-3.5 text-left transition-colors select-none active:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                  >
-                    <div className={`w-9 h-9 rounded-xl ${bg} flex items-center justify-center shrink-0 mt-0.5 shadow-sm`}>
-                      <Icon className={`w-4 h-4 ${color}`} />
-                    </div>
-
-                    <div className="flex-1 min-w-0 pr-2">
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-semibold text-foreground">{title}</h4>
-                        {isSelected && assignedCount > 0 && (
-                          <Badge variant="secondary" className="text-[10px] font-mono font-medium px-1.5 py-0 bg-primary/10 text-primary border-primary/20">
-                            {assignedCount} mem
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5 leading-snug">{subtitle}</p>
-                    </div>
-
-                    <div className={`w-5 h-5 rounded-full flex items-center justify-center transition-all shrink-0 mt-0.5 ${isSelected ? "bg-primary text-primary-foreground scale-100 shadow-sm" : "border border-border/60 opacity-40 scale-90"}`}>
-                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                    </div>
-                  </button>
-
-                  {isSelected && (
-                    <div className="px-4 pb-3.5 pt-2 space-y-2 border-t border-border/30 bg-muted/10 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 duration-200">
-                      <p className="text-xs font-semibold text-muted-foreground">
-                        {id === "orphan" ? "Select orphaned member(s):" : "Assign family member(s) to this category:"}
-                      </p>
-                      {familyMembers.length === 0 ? (
-                        <p className="text-xs text-muted-foreground italic">No members registered in this family profile.</p>
-                      ) : (
-                        (() => {
-                          const eligible = familyMembers.filter(
-                            (member: any) =>
-                              (id !== "orphan" || member.ageGroup === "child" || member.ageGroup === "teen") &&
-                              (id !== "single_mother" || member.ageGroup === "adult") &&
-                              (id !== "old_age" || member.ageGroup === "adult")
-                          );
-                          const alreadyAssignedIds = new Set(
-                            Object.entries(classificationMemberIds)
-                              .filter(([cls]) => cls !== id)
-                              .flatMap(([, ids]) => ids)
-                          );
-                          const filtered = eligible.filter(
-                            (member: any) => {
-                              const mId = member._id || member.id || `__idx_${familyMembers.indexOf(member)}`;
-                              return !alreadyAssignedIds.has(mId);
-                            }
-                          );
-
-                          return filtered.length === 0 ? (
-                            <p className="text-xs text-muted-foreground italic">No eligible members available for this classification.</p>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                              {filtered.map((member: any) => {
-                                const memberId = member._id || member.id || `__idx_${familyMembers.indexOf(member)}`;
-                                const isChecked = classificationMemberIds[id]?.includes(memberId) || false;
-
-                                return (
-                                  <label
-                                    key={memberId}
-                                    className={cn(
-                                      "flex min-h-[48px] cursor-pointer items-center gap-2.5 rounded-xl border p-2 text-xs transition-all sm:min-h-0",
-                                      isChecked
-                                        ? "bg-primary/10 border-primary/30 text-foreground font-medium"
-                                        : "bg-card border-border/40 text-muted-foreground hover:bg-muted/40 hover:text-foreground active:bg-muted/60"
-                                    )}
-                                  >
-                                    <Checkbox
-                                      checked={isChecked}
-                                      onCheckedChange={(checked) => {
-                                        setClassificationMemberIds((prev) => {
-                                          const current = prev[id] || [];
-                                          return {
-                                            ...prev,
-                                            [id]: checked
-                                              ? [...current, memberId]
-                                              : current.filter((m) => m !== memberId),
-                                          };
-                                        });
-                                      }}
-                                      className="h-5 w-5 shrink-0 border-muted-foreground/40 data-[state=checked]:bg-primary sm:h-4 sm:w-4"
-                                    />
-                                    <span className="truncate flex-1">{member.fullName}</span>
-                                    {member.ageGroup && (
-                                      <span className="text-[10px] font-mono text-muted-foreground/70 uppercase">({member.ageGroup})</span>
-                                    )}
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          );
-                        })()
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Sticky footer — Cancel/Confirm stay thumb-reachable at every height */}
-          <AlertDialogFooter className="shrink-0 gap-2 border-t border-border/40 bg-card/95 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:gap-0 sm:bg-transparent sm:p-0 sm:pt-3 sm:pb-0 sm:backdrop-blur-none">
-            <AlertDialogCancel className="mt-0 h-12 flex-1 rounded-xl border-border/50 text-sm font-semibold sm:h-9 sm:flex-none sm:text-xs sm:font-medium">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleVerifyWithClassification}
-              className="h-12 flex-[1.4] rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90 active:opacity-80 sm:h-9 sm:flex-none sm:px-5 sm:text-xs sm:font-medium"
-            >
-              {selectedClassification.length > 0 ? "Confirm & Verify" : "Verify Family"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <BatchVerificationWizardModal
+        families={selectedBatchFamilies}
+        open={batchWizardOpen}
+        onOpenChange={setBatchWizardOpen}
+        onComplete={() => {
+          setSelectedIds(new Set());
+          setSelectionMode(false);
+        }}
+      />
 
     </div>
   );
