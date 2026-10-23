@@ -68,7 +68,10 @@ import { useToast } from "@/hooks/use-toast";
 import RegistrationStatusBadge from "@/components/RegistrationStatusBadge";
 import FamilyClassificationBadge from "@/components/FamilyClassificationBadge";
 import FamilyVerificationModal from "./components/verification/FamilyVerificationModal";
+import MemberProfileModal from "./components/MemberProfileModal";
 import { useFamilyStatusMutations } from "./components/verification/useFamilyStatusMutations";
+import { updateMemberInList, syncFamilyHeadWithMembers } from "@/utils/familyMemberUtils";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import gsap from "gsap";
@@ -196,11 +199,13 @@ const StatChip = ({
 const MemberCard = ({
   member,
   t,
-  onManage,
+  onClick,
+  isHead = false,
 }: {
   member: Beneficiary;
   t: (key: string) => string;
-  onManage: () => void;
+  onClick: () => void;
+  isHead?: boolean;
 }) => {
   const age = member.ageGroup;
   const ageCfg = age === "child"
@@ -209,17 +214,33 @@ const MemberCard = ({
     ? { cls: "text-purple-500 bg-purple-500/10 border-purple-500/20" }
     : { cls: "text-emerald-500 bg-emerald-500/10 border-emerald-500/20" };
 
+  const exactAge = (member as any).age;
+  const relationship = (member as any).relationshipToHead;
+
   return (
     <div
-      onClick={onManage}
-      className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/25 border border-border/20 rounded-2xl p-4 flex flex-col gap-3 hover:bg-background/45 hover:border-border/40 hover:scale-[1.02] transition-all duration-200 snap-start"
+      onClick={onClick}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/25 border border-border/20 rounded-2xl p-4 flex flex-col gap-3 hover:bg-background/45 hover:border-border/40 hover:scale-[1.02] active:scale-[0.97] transition-all duration-200 snap-start select-none"
     >
       {/* Avatar */}
-      <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted/30 flex items-center justify-center border border-border/20">
+      <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted/30 flex items-center justify-center border border-border/20 relative">
         {member.photoUrl ? (
           <img src={member.photoUrl} alt={member.fullName} className="w-full h-full object-cover" />
         ) : (
           <User className="w-6 h-6 text-muted-foreground/40" />
+        )}
+        {isHead && (
+          <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-xs" title="Household Head">
+            <CheckCircle className="w-2.5 h-2.5" />
+          </div>
         )}
       </div>
 
@@ -228,15 +249,15 @@ const MemberCard = ({
         <p className="font-semibold text-sm leading-tight line-clamp-2 group-hover:text-foreground transition-colors">
           {member.fullName}
         </p>
-        <p className="text-[11px] text-muted-foreground mt-0.5 capitalize">
-          {member.gender || "—"}
+        <p className="text-[11px] text-muted-foreground mt-0.5 capitalize truncate">
+          {isHead ? "Head of Family" : relationship || member.gender || "—"}
         </p>
       </div>
 
       {/* Badges */}
       <div className="flex flex-col gap-1 mt-auto">
         <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border w-fit uppercase tracking-wide", ageCfg.cls)}>
-          {age || "—"}
+          {exactAge ? `${exactAge} yrs` : (age || "—")}
         </span>
         {member.isOrphan && (
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border w-fit uppercase tracking-wide text-rose-500 bg-rose-500/10 border-rose-500/20">
@@ -357,6 +378,7 @@ const FamilyProfile1 = () => {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { canEditRecord } = usePermission();
+  const queryClient = useQueryClient();
 
   const [family, setFamily] = useState<Family | null>(null);
   const [members, setMembers] = useState<Beneficiary[]>([]);
@@ -368,6 +390,10 @@ const FamilyProfile1 = () => {
   const { revertToPending } = useFamilyStatusMutations();
   const [notesExpanded, setNotesExpanded] = useState(false);
   const [showAdditionalInfo, setShowAdditionalInfo] = useState(false);
+
+  // ── Member modal states ──────────────────────────────────────────────────
+  const [selectedMember, setSelectedMember] = useState<Beneficiary | null>(null);
+  const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
 
   // ── Document management states ───────────────────────────────────────────
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -507,6 +533,36 @@ const FamilyProfile1 = () => {
 
   const goToEdit = () => navigate(`/dashboard/families/${family?._id}/edit`);
   const goToEditMembers = () => navigate(`/dashboard/families/${family?._id}/edit?focus=members`);
+
+  const handleSaveMember = async (updatedMember: any) => {
+    if (!family) return;
+    const targetIdx = (family.members || []).findIndex(
+      (m: any, idx: number) =>
+        (m._id && m._id === (selectedMember as any)?._id) ||
+        (m.id && m.id === selectedMember?.id) ||
+        idx === (selectedMember as any)?._index
+    );
+    const safeIdx = targetIdx !== -1 ? targetIdx : (selectedMember as any)?._index ?? 0;
+    const updatedList = updateMemberInList(family.members || [], safeIdx, updatedMember);
+    const { members: syncedMembers, familyHead } = syncFamilyHeadWithMembers(updatedList);
+
+    const updatePayload = {
+      ...family,
+      familyHead,
+      members: syncedMembers,
+    };
+
+    await familyApi.update(family._id, updatePayload);
+    setFamily((prev: any) => ({
+      ...prev,
+      familyHead,
+      members: syncedMembers,
+    }));
+    setMembers(syncedMembers as any);
+    setSelectedMember(updatedMember);
+    queryClient.invalidateQueries({ queryKey: ["families"] });
+    queryClient.invalidateQueries({ queryKey: ["family", family._id] });
+  };
 
   // ── Derived data ──────────────────────────────────────────────────────────
 
@@ -913,14 +969,23 @@ const FamilyProfile1 = () => {
               className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
               data-lenis-prevent
             >
-              {members.map((member) => (
-                <MemberCard
-                  key={(member as any)._id || member.id}
-                  member={member}
-                  t={t}
-                  onManage={goToEditMembers}
-                />
-              ))}
+              {members.map((member, index) => {
+                const isMemberHead =
+                  family.familyHead === member.fullName ||
+                  Boolean((member as any).isFamilyHead || (member as any).isHead);
+                return (
+                  <MemberCard
+                    key={(member as any)._id || member.id || index}
+                    member={member}
+                    t={t}
+                    isHead={isMemberHead}
+                    onClick={() => {
+                      setSelectedMember({ ...member, _index: index } as any);
+                      setIsMemberModalOpen(true);
+                    }}
+                  />
+                );
+              })}
               {/* Add member ghost card */}
               <div
                 onClick={goToEditMembers}
@@ -1550,6 +1615,22 @@ const FamilyProfile1 = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── Member Profile & In-Place Edit Modal ──────────────────────── */}
+      <MemberProfileModal
+        open={isMemberModalOpen}
+        onOpenChange={setIsMemberModalOpen}
+        member={selectedMember}
+        familyId={family?._id}
+        isHead={
+          selectedMember
+            ? family?.familyHead === selectedMember.fullName ||
+              Boolean((selectedMember as any).isFamilyHead || (selectedMember as any).isHead)
+            : false
+        }
+        onSave={handleSaveMember}
+        canEdit={canEditRecord}
+      />
     </div>
   );
 };
