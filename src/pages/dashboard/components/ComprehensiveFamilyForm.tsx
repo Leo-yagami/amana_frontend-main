@@ -1,92 +1,144 @@
-import { useState, useRef } from "react";
+import React, { useState, useRef, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Trash2, User, Save, Baby, Heart, Accessibility, Home } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  User,
+  Save,
+  Heart,
+  Accessibility,
+  Home,
+  Users,
+  FileText,
+  AlertCircle,
+  RotateCcw,
+  ChevronDown,
+  Building2,
+  MapPin,
+} from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 import { familyApi } from "@/services/api.service";
-import { useNavigate } from "react-router-dom";
 import ImageUpload from "@/components/ImageUpload";
 import DocumentUpload from "@/components/DocumentUpload";
 import type { DocumentItem } from "@/components/DocumentUpload";
-import Beneficiaries from "../Beneficiaries";
 
-interface BeneficiaryFormData {
+// Shared UX Infrastructure
+import { useFormDraft } from "@/hooks/use-form-draft";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useNetworkStatus } from "@/hooks/use-network-status";
+import { useHaptics } from "@/hooks/use-haptics";
+import {
+  cleanPhoneNumber,
+  isValidEthiopianPhone,
+  handlePhoneChangeWithCursor,
+} from "@/lib/phone-utils";
+import {
+  scrollToFirstError,
+  autoFocusFirstFieldOnDesktop,
+} from "@/lib/form-accessibility";
+import { AccessibleFormField } from "@/components/form/AccessibleFormField";
+import { FormSection } from "@/components/form/FormSection";
+import { FormActionsBar } from "@/components/form/FormActionsBar";
+import { OfflineBanner } from "@/components/form/OfflineBanner";
+import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+
+export interface BeneficiaryFormData {
   tempId: string;
   fullName: string;
-  ageGroup: "child" | "teen" | "adult" | "";  
+  age?: string;
+  ageGroup: "child" | "teen" | "adult" | "";
   gender: string;
   beneficiaryType: string;
-  relationshipToHead: string;
+  relationshipToHead?: string;
   isOrphan: boolean;
   orphanType: string;
-  occupation: string;
-  monthlyIncome: string;
-  educationStatus: string;
-  healthStatus: string;
+  occupation?: string;
+  monthlyIncome?: string;
+  educationStatus?: string;
+  healthStatus?: string;
   photoUrl: string;
   isFamilyHead: boolean;
-  notes: string;
+  notes?: string;
   memberClassification: string;
+}
+
+interface FamilyDataState {
+  familyName: string;
+  primaryPhone: string;
+  secondaryPhone: string;
+  housingStatus: string;
+  monthlyRentAmount: string;
+  subCity: string;
+  woreda: string;
+  zone: string;
+  block: string;
+  houseNumber: string;
+  landmark: string;
+  localMosque: string;
+  address: string;
+  description: string;
+  familySize: string;
+  childrenCount: string;
+  urgencyLevel: string;
+  notes: string;
 }
 
 export default function ComprehensiveFamilyForm() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [loading, setLoading] = useState(false);
-  const phoneRef = useRef<HTMLInputElement>(null);
+  const haptics = useHaptics();
+  const { isOnline, wasOffline } = useNetworkStatus();
+  const formRef = useRef<HTMLFormElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
 
-  const formatPhoneNumber = (value: string): string => {
-    const cleaned = value.replace(/[^\d+]/g, '');
+  const [isHousingOpen, setIsHousingOpen] = useState(false);
+  const [isMemberDetailsOpen, setIsMemberDetailsOpen] = useState(false);
 
-    if (cleaned.startsWith('+')) {
-      if (cleaned.startsWith('+251')) {
-        const digits = cleaned.replace(/\D/g, '');
-        if (digits.length <= 3) return cleaned;
-        const after = digits.slice(3);
-        if (after.length <= 2) return `+251 ${after}`;
-        if (after.length <= 5) return `+251 ${after.slice(0, 2)} ${after.slice(2)}`;
-        return `+251 ${after.slice(0, 2)} ${after.slice(2, 5)} ${after.slice(5, 9)}`;
-      }
-      const digits = cleaned.replace(/\D/g, '');
-      if (digits.length <= 4) return cleaned;
-      if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
-      return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 11)}`;
-    }
-
-    const digits = cleaned.replace(/\D/g, '');
-    if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
-    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 10)}`;
-  };
-
-  // Family data
-  const [familyData, setFamilyData] = useState({
+  const initialFamilyData: FamilyDataState = {
     familyName: "",
     primaryPhone: "",
+    secondaryPhone: "",
+    housingStatus: "",
+    monthlyRentAmount: "",
+    subCity: "",
+    woreda: "",
+    zone: "",
+    block: "",
+    houseNumber: "",
+    landmark: "",
+    localMosque: "",
+    address: "",
     description: "",
     familySize: "",
     childrenCount: "",
     urgencyLevel: "medium",
     notes: "",
-  });
+  };
 
-  // Documents list
-  const [documents, setDocuments] = useState<DocumentItem[]>([]);
-
-  // Beneficiaries list
-  const [beneficiaries, setBeneficiaries] = useState<BeneficiaryFormData[]>([]);
-
-  // Current beneficiary being added/edited
-  const [currentBeneficiary, setCurrentBeneficiary] = useState<BeneficiaryFormData>({
+  const initialMemberData: BeneficiaryFormData = {
     tempId: "",
     fullName: "",
+    age: "",
     ageGroup: "",
     gender: "",
     beneficiaryType: "child",
@@ -101,97 +153,173 @@ export default function ComprehensiveFamilyForm() {
     isFamilyHead: false,
     notes: "",
     memberClassification: "",
+  };
+
+  const [familyData, setFamilyData] = useState<FamilyDataState>(initialFamilyData);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [beneficiaries, setBeneficiaries] = useState<BeneficiaryFormData[]>([]);
+  const [currentBeneficiary, setCurrentBeneficiary] = useState<BeneficiaryFormData>(initialMemberData);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [savingAnother, setSavingAnother] = useState<boolean>(false);
+
+  // Validation & Touched state
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState<boolean>(false);
+  const [memberErrors, setMemberErrors] = useState<Record<string, string>>({});
+
+  // Form dirtiness calculation for accidental loss prevention
+  const isDirty = Boolean(
+    familyData.familyName.trim() ||
+    familyData.primaryPhone.trim() ||
+    familyData.notes.trim() ||
+    familyData.description.trim() ||
+    documents.length > 0 ||
+    beneficiaries.length > 0
+  );
+
+  // Unsaved changes protection
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      navigate("/dashboard/families");
+    },
   });
 
-  const CHILD_AGES = Array.from({ length: 13 }, (_, i) => i); // 0..12
-  const TEEN_AGES = Array.from({ length: 6 }, (_, i) => i + 13); // 13..18
-  const ADULT_AGES = Array.from({ length: 83 }, (_, i) => i + 19); // 19..101
+  // Local storage draft autosave
+  const {
+    hasDraft,
+    showRestoreBanner,
+    draftTimestamp,
+    restoreDraft,
+    clearDraft,
+    dismissRestoreBanner,
+    isSaving: isDraftSaving,
+  } = useFormDraft<{
+    familyData: FamilyDataState;
+    documents: DocumentItem[];
+    beneficiaries: BeneficiaryFormData[];
+  }>({
+    key: "comprehensive_family_create",
+    data: { familyData, documents, beneficiaries },
+    isDirty,
+    enabled: true,
+    onRestore: (saved) => {
+      if (saved.familyData) setFamilyData(saved.familyData);
+      if (saved.documents) setDocuments(saved.documents);
+      if (saved.beneficiaries) setBeneficiaries(saved.beneficiaries);
+      toast({
+        title: "Draft restored",
+        description: "Your previous unsaved form session has been restored.",
+      });
+    },
+  });
 
-  // Handle age change
-  // const handleAgeChange = (age: string) => {
-  //   const ageNum = parseInt(age);
-  //   const type = ageNum >= 18 ? "adult" : "child";
-  //   setCurrentBeneficiary({ 
-  //     ...currentBeneficiary, 
-  //     age,
-  //     beneficiaryType: type,
-  //     isOrphan: type === "adult" ? false : currentBeneficiary.isOrphan,
-  //     orphanType: type === "adult" ? "none" : currentBeneficiary.orphanType,
-  //   });
-  // };
+  // Autofocus first input on desktop
+  useEffect(() => {
+    autoFocusFirstFieldOnDesktop(formRef.current);
+  }, []);
+
+  // Field validation rules
+  const getFieldError = (field: "familyName" | "primaryPhone" | "members"): string | null => {
+    const isFieldTouched = touched[field] || submitAttempted;
+    if (!isFieldTouched) return null;
+
+    if (field === "familyName") {
+      if (!familyData.familyName.trim()) {
+        return t("familyForm.validationNameRequired") || "Family name is required";
+      }
+      if (familyData.familyName.trim().length < 2) {
+        return "Family name must be at least 2 characters";
+      }
+    }
+
+    if (field === "primaryPhone") {
+      const clean = cleanPhoneNumber(familyData.primaryPhone);
+      if (!clean) {
+        return t("familyForm.validationPhoneRequired") || "Phone number is required";
+      }
+      if (!isValidEthiopianPhone(clean)) {
+        return (
+          t("familyForm.validationPhoneFormat") ||
+          "Enter a valid 10-digit Ethiopian number (+251 9/7... or 09/07...)"
+        );
+      }
+    }
+
+    if (field === "members") {
+      if (beneficiaries.length === 0) {
+        return t("familyForm.validationMemberRequired") || "Add at least one family member";
+      }
+      const hasHead = beneficiaries.some((b) => b.isFamilyHead);
+      if (!hasHead) {
+        return "Please designate one adult member as Head of Family";
+      }
+    }
+
+    return null;
+  };
+
+  const handleBlur = (field: string) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  };
 
   const handleAgeGroupChange = (ageGroup: "child" | "teen" | "adult") => {
-    setCurrentBeneficiary({
-      ...currentBeneficiary,
+    setCurrentBeneficiary((prev) => ({
+      ...prev,
       ageGroup,
       beneficiaryType: ageGroup === "adult" ? "adult" : "child",
-      isOrphan: ageGroup === "adult" ? false : currentBeneficiary.isOrphan,
-      orphanType: ageGroup === "adult" ? "none" : currentBeneficiary.orphanType,
-      memberClassification: ageGroup === "adult" ? "" : (currentBeneficiary.isOrphan ? "orphan" : ""),
-    });
+      isOrphan: ageGroup === "adult" ? false : prev.isOrphan,
+      orphanType: ageGroup === "adult" ? "none" : prev.orphanType,
+      memberClassification:
+        ageGroup === "adult" ? "" : prev.isOrphan ? "orphan" : "",
+    }));
+    setMemberErrors((prev) => ({ ...prev, ageGroup: "" }));
   };
 
-  // Calculate total family income from working members
-  const calculateFamilyIncome = (benList: BeneficiaryFormData[]) => {
-    return benList
-      .filter(b => b.monthlyIncome && parseFloat(b.monthlyIncome) > 0)
-      .reduce((sum, b) => sum + parseFloat(b.monthlyIncome), 0);
-  };
-
-  // Add beneficiary to list
+  // Add beneficiary
   const addBeneficiary = () => {
-    if (!currentBeneficiary.fullName || !currentBeneficiary.ageGroup) {
-      toast({
-        title: t("familyForm.validationNameAndAgeRequired"),
-        description: t("familyForm.validationNameAndAgeRequired"),
-        variant: "destructive",
-      });
+    const errors: Record<string, string> = {};
+    if (!currentBeneficiary.fullName.trim()) {
+      errors.fullName = t("familyForm.validationNameAndAgeRequired") || "Name is required";
+    }
+    if (!currentBeneficiary.ageGroup) {
+      errors.ageGroup = "Select an age group";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setMemberErrors(errors);
+      haptics.error();
       return;
     }
 
-    const beneficiaryToAdd = {
+    const beneficiaryToAdd: BeneficiaryFormData = {
       ...currentBeneficiary,
       tempId: Date.now().toString(),
+      fullName: currentBeneficiary.fullName.trim(),
       isFamilyHead: false,
     };
 
     let updatedBeneficiaries = [...beneficiaries, beneficiaryToAdd];
 
-    const adults = updatedBeneficiaries.filter(b => b.beneficiaryType === "adult");
+    // If this is the only adult, automatically make them head of family
+    const adults = updatedBeneficiaries.filter((b) => b.beneficiaryType === "adult");
     if (adults.length === 1) {
-      updatedBeneficiaries = updatedBeneficiaries.map(b => ({
+      updatedBeneficiaries = updatedBeneficiaries.map((b) => ({
         ...b,
-        isFamilyHead: b.beneficiaryType === "adult"
+        isFamilyHead: b.beneficiaryType === "adult",
       }));
     }
 
     setBeneficiaries(updatedBeneficiaries);
-
-    // Auto-calculate and update family income
-    const totalIncome = calculateFamilyIncome(updatedBeneficiaries);
-    if (totalIncome > 0) {
-      setFamilyData({ ...familyData, monthlyIncome: totalIncome.toString() });
-    }
-
-    // Reset form
-    setCurrentBeneficiary({
-      tempId: "",
-      fullName: "",
-      age: "",
-      gender: "",
-      beneficiaryType: "child",
-      relationshipToHead: "",
-      isOrphan: false,
-      orphanType: "none",
-      occupation: "",
-      monthlyIncome: "",
-      educationStatus: "",
-      healthStatus: "",
-      photoUrl: "",
-      isFamilyHead: false,
-      notes: "",
-      memberClassification: "",
-    });
+    setCurrentBeneficiary(initialMemberData);
+    setIsMemberDetailsOpen(false);
+    setMemberErrors({});
+    haptics.success();
 
     toast({
       title: t("common.success"),
@@ -201,209 +329,153 @@ export default function ComprehensiveFamilyForm() {
 
   // Remove beneficiary
   const removeBeneficiary = (tempId: string) => {
-    let updatedBeneficiaries = beneficiaries.filter(b => b.tempId !== tempId);
+    let updated = beneficiaries.filter((b) => b.tempId !== tempId);
 
-    const adults = updatedBeneficiaries.filter(b => b.beneficiaryType === "adult");
+    const adults = updated.filter((b) => b.beneficiaryType === "adult");
     if (adults.length === 1) {
-      updatedBeneficiaries = updatedBeneficiaries.map(b => ({
+      updated = updated.map((b) => ({
         ...b,
-        isFamilyHead: b.beneficiaryType === "adult"
+        isFamilyHead: b.beneficiaryType === "adult",
       }));
     }
 
-    setBeneficiaries(updatedBeneficiaries);
-    
-    // Recalculate family income
-    const totalIncome = calculateFamilyIncome(updatedBeneficiaries);
-    setFamilyData({ ...familyData, monthlyIncome: totalIncome > 0 ? totalIncome.toString() : "" });
+    setBeneficiaries(updated);
+    haptics.light();
   };
 
-  // // Submit complete family registration
-  // const handleSubmit = async (e: React.FormEvent) => {
-  //   e.preventDefault();
+  // Submit handler
+  const handleFormSubmit = async (e?: React.FormEvent, isSaveAndAddAnother = false) => {
+    if (e) e.preventDefault();
+    setSubmitAttempted(true);
 
-  //   if (!familyData.familyName) {
-  //     toast({
-  //       title: "Validation Error",
-  //       description: "Family name is required",
-  //       variant: "destructive",
-  //     });
-  //     return;
-  //   }
+    const nameErr = getFieldError("familyName");
+    const phoneErr = getFieldError("primaryPhone");
+    const memberErr = getFieldError("members");
 
-  //   if (beneficiaries.length === 0) {
-  //     toast({
-  //       title: "Warning",
-  //       description: "No beneficiaries added. Add at least one family member.",
-  //       variant: "destructive",
-  //     });
-  //     return;
-  //   }
-
-  //   setLoading(true);
-
-  //   try {
-  //     // Prepare beneficiaries data
-  //     const beneficiariesData = beneficiaries.map(ben => ({
-  //       fullName: ben.fullName,
-  //       age: parseInt(ben.age),
-  //       dateOfBirth: ageToDateOfBirth(parseInt(ben.age)),
-  //       gender: ben.gender || undefined,
-  //       beneficiaryType: ben.beneficiaryType,
-  //       relationshipToHead: ben.relationshipToHead || undefined,
-  //       isOrphan: ben.isOrphan,
-  //       orphanType: ben.orphanType,
-  //       occupation: ben.occupation || undefined,
-  //       monthlyIncome: ben.monthlyIncome ? parseFloat(ben.monthlyIncome) : undefined,
-  //       educationStatus: ben.educationStatus || undefined,
-  //       healthStatus: ben.healthStatus || undefined,
-  //       photoUrl: ben.photoUrl || undefined,
-  //       isFamilyHead: ben.isFamilyHead,
-  //       verificationStatus: "pending",
-  //       notes: ben.notes || undefined,
-  //     }));
-
-  //     // Prepare family data
-  //     const submitData = {
-  //       familyName: familyData.familyName,
-  //       region: familyData.region || undefined,
-  //       subRegion: familyData.subRegion || undefined,
-  //       address: familyData.address || undefined,
-  //       exactLocation: familyData.exactLocation || undefined,
-  //       description: familyData.description || undefined,
-  //       urgencyLevel: familyData.urgencyLevel,
-  //       monthlyIncome: familyData.monthlyIncome ? parseFloat(familyData.monthlyIncome) : undefined,
-  //       monthlyRentAmount: familyData.monthlyRentAmount ? parseFloat(familyData.monthlyRentAmount) : undefined,
-  //       familySize: familyData.familySize ? parseInt(familyData.familySize) : beneficiaries.length,
-  //       childrenCount: familyData.childrenCount ? parseInt(familyData.childrenCount) : beneficiaries.filter(b => b.beneficiaryType === "child").length,
-  //       notes: familyData.notes || undefined,
-  //       beneficiaries: beneficiariesData,
-  //     };
-
-  //     const response = await familyApi.create(submitData);
-
-  //     toast({
-  //       title: "Success",
-  //       description: `Family "${familyData.familyName}" registered successfully with ${beneficiaries.length} members`,
-  //     });
-
-  //     navigate(`/dashboard/families/${response.data.id}`);
-  //   } catch (error: any) {
-  //     toast({
-  //       title: "Error",
-  //       description: error.response?.data?.message || "Failed to register family",
-  //       variant: "destructive",
-  //     });
-  //   } finally {
-  //     setLoading(false);
-  //   }
-  // };
-
-  //changed handlesumbit function
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!familyData.familyName.trim()) {
+    if (nameErr || phoneErr || memberErr) {
+      haptics.error();
       toast({
-        title: t("familyForm.validationNameRequired"),
-        description: t("familyForm.validationNameRequired"),
+        title: t("familyForm.validationError") || "Please fix the errors below",
+        description: nameErr || phoneErr || memberErr || "",
         variant: "destructive",
       });
+      scrollToFirstError(formRef.current);
       return;
     }
-    if (beneficiaries.length === 0) {
+
+    const cleanPhone = cleanPhoneNumber(familyData.primaryPhone);
+    const headMember =
+      beneficiaries.find((b) => b.isFamilyHead) ||
+      beneficiaries.find((b) => b.beneficiaryType === "adult") ||
+      beneficiaries[0];
+
+    if (!headMember) {
       toast({
-        title: t("familyForm.validationMemberRequired"),
-        description: t("familyForm.validationMemberRequired"),
+        title: "Validation Error",
+        description: "Please designate a Head of Family",
         variant: "destructive",
       });
       return;
     }
 
-    const phone = familyData.primaryPhone.replace(/\s+/g, '');
-    const phoneOk = /^(?:\+251|0)(?:9|7)\d{8}$/.test(phone);
-    if (!phoneOk) {
-      toast({
-        title: t("familyForm.validationPhoneRequired"),
-        description: t("familyForm.validationPhoneFormat"),
-        variant: "destructive",
-      });
-      return;
+    if (isSaveAndAddAnother) {
+      setSavingAnother(true);
+    } else {
+      setLoading(true);
     }
-    setLoading(true);
+
     try {
-      // Convert local “members” form state into API payload objects
-      // const membersPayload = beneficiaries.map((m) => {
-      //   const ageNum = parseInt(m.age, 10);
-      //   return {
-      //     fullName: m.fullName.trim(),
-      //     age: Number.isFinite(ageNum) ? ageNum : undefined,
-      //     gender: m.gender || undefined,
-      //     beneficiaryType: m.beneficiaryType, // keep as-is if backend expects it
-      //     relationshipToHead: m.relationshipToHead || undefined,
-      //     isOrphan: m.isOrphan,
-      //     orphanType: m.isOrphan ? m.orphanType : "none",
-      //     occupation: m.occupation || undefined,
-      //     monthlyIncome: m.monthlyIncome ? parseFloat(m.monthlyIncome) : undefined,
-      //     educationStatus: m.educationStatus || undefined,
-      //     healthStatus: m.healthStatus || undefined,
-      //     photoUrl: m.photoUrl || undefined,
-      //     isFamilyHead: m.isFamilyHead,
-      //     verificationStatus: "pending",
-      //     notes: m.notes || undefined,
-      //   };
-      // });
-      //changed version
       const membersPayload = beneficiaries.map((m) => {
         const isAdult = m.ageGroup === "adult";
-      
         return {
           fullName: m.fullName.trim(),
           gender: m.gender || undefined,
-      
-          // keep existing backend expectation:
-          beneficiaryType: isAdult ? "adult" : "child", // teen treated as child
-      
-          // NEW: keep the group explicitly (backend should accept it, or you can drop it)
+          age: m.age ? parseInt(m.age, 10) : undefined,
+          beneficiaryType: isAdult ? "adult" : "child",
           ageGroup: m.ageGroup,
-          isHead: m.isFamilyHead,
-      
+          relationshipToHead: m.relationshipToHead || (m.isFamilyHead ? "self" : "other"),
+          education: m.educationStatus || undefined,
+          healthStatus: m.healthStatus || undefined,
+          occupation: m.occupation || undefined,
+          monthlyIncome: m.monthlyIncome ? parseFloat(m.monthlyIncome) : 0,
+          isHead: Boolean(m.isFamilyHead),
+          isFamilyHead: Boolean(m.isFamilyHead),
           photoUrl: m.photoUrl || undefined,
-
-      
-          isOrphan: !isAdult ? m.isOrphan : false,
+          isOrphan: !isAdult ? Boolean(m.isOrphan) : false,
           orphanType: !isAdult && m.isOrphan ? m.orphanType : "none",
-
           memberClassification: m.memberClassification || undefined,
+          notes: m.notes || undefined,
         };
       });
-      // Prepare family payload
+
       const familySize =
         familyData.familySize && familyData.familySize.trim() !== ""
           ? parseInt(familyData.familySize, 10)
           : beneficiaries.length;
+
       const childrenCount =
         familyData.childrenCount && familyData.childrenCount.trim() !== ""
           ? parseInt(familyData.childrenCount, 10)
           : beneficiaries.filter((m) => m.beneficiaryType === "child").length;
+
+      const cleanSecondaryPhone = familyData.secondaryPhone?.trim()
+        ? cleanPhoneNumber(familyData.secondaryPhone)
+        : undefined;
+
+      const addressDetails = {
+        subCity: familyData.subCity?.trim() || "",
+        woreda: familyData.woreda?.trim() || "",
+        zone: familyData.zone?.trim() || "",
+        block: familyData.block?.trim() || "",
+        houseNumber: familyData.houseNumber?.trim() || "",
+        landmark: familyData.landmark?.trim() || "",
+        localMosque: familyData.localMosque?.trim() || "",
+      };
+
+      const hasAddressDetails = Object.values(addressDetails).some((v) => Boolean(v));
+
       const submitData: any = {
         familyName: familyData.familyName.trim(),
-        familyHead: beneficiaries.find(b=>b.isFamilyHead).fullName,
-        description: familyData.description || undefined,
+        familyHead: headMember.fullName,
+        description: familyData.description.trim() || undefined,
         urgencyLevel: familyData.urgencyLevel,
-        primaryPhone: familyData.primaryPhone.replace(/\s+/g, ''),
+        primaryPhone: cleanPhone,
+        secondaryPhone: cleanSecondaryPhone,
+        housingStatus: familyData.housingStatus || undefined,
+        monthlyRentAmount: familyData.monthlyRentAmount ? parseFloat(familyData.monthlyRentAmount) : 0,
+        addressDetails: hasAddressDetails ? addressDetails : undefined,
+        address: familyData.address?.trim() || undefined,
         familySize,
-        notes: familyData.notes || undefined,
+        notes: familyData.notes.trim() || undefined,
         documents: documents.length > 0 ? documents : undefined,
         members: membersPayload,
       };
-      const response = await familyApi.create(submitData);
+
+      await familyApi.create(submitData);
+      haptics.success();
+      clearDraft();
+
       toast({
         title: t("common.success"),
-        description: t("familyForm.registerSuccess", { name: familyData.familyName, count: beneficiaries.length }),
+        description: t("familyForm.registerSuccess", {
+          name: familyData.familyName,
+          count: beneficiaries.length,
+        }),
       });
-      // navigate(`/dashboard/families/${response.data.id}`);
-      navigate(`/dashboard/families`);
+
+      if (isSaveAndAddAnother) {
+        setFamilyData(initialFamilyData);
+        setDocuments([]);
+        setBeneficiaries([]);
+        setCurrentBeneficiary(initialMemberData);
+        setTouched({});
+        setSubmitAttempted(false);
+        autoFocusFirstFieldOnDesktop(formRef.current);
+      } else {
+        navigate("/dashboard/families");
+      }
     } catch (error: any) {
+      haptics.error();
       toast({
         title: t("common.error"),
         description: error.response?.data?.message || t("familyForm.registerError"),
@@ -411,378 +483,946 @@ export default function ComprehensiveFamilyForm() {
       });
     } finally {
       setLoading(false);
+      setSavingAnother(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Family Information */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("familyForm.familyInformation")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-        <div className="space-y-2">
-            <Label htmlFor="familyName">{t("familyForm.familyName")}</Label>
-            <Input
-              id="familyName"
-              className="text-sm sm:text-base"
-              value={familyData.familyName}
-              onChange={(e) => setFamilyData({ ...familyData, familyName: e.target.value })}
-              placeholder={t("familyForm.familyNamePlaceholder")}
-              required
-              disabled={loading}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="primaryPhone">{t("familyForm.phoneNumber")}</Label>
-            <Input
-              id="primaryPhone"
-              ref={phoneRef}
-              className="text-sm sm:text-base"
-              value={familyData.primaryPhone}
-              onChange={(e) => {
-                const input = e.target;
-                const cursorPos = input.selectionStart ?? 0;
-                const rawBefore = (input.value.slice(0, cursorPos).match(/[\d+]/g) || []).length;
-                const formatted = formatPhoneNumber(input.value);
-                setFamilyData({ ...familyData, primaryPhone: formatted });
-                if (formatted !== input.value) {
-                  queueMicrotask(() => {
-                    let newPos = 0;
-                    let digitCount = 0;
-                    for (let i = 0; i < formatted.length; i++) {
-                      if (/[\d+]/.test(formatted[i])) digitCount++;
-                      if (digitCount >= rawBefore) { newPos = i + 1; break; }
-                    }
-                    if (rawBefore === 0) newPos = 0;
-                    if (digitCount < rawBefore) newPos = formatted.length;
-                    input.setSelectionRange(newPos, newPos);
-                  });
-                }
-              }}
-              placeholder={t("familyForm.phonePlaceholder")}
-              required
-              disabled={loading}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("familyForm.phoneHint")}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="urgencyLevel">{t("familyForm.urgencyLevel")}</Label>
-            <Select
-              value={familyData.urgencyLevel}
-              onValueChange={(value) => setFamilyData({ ...familyData, urgencyLevel: value })}
-              disabled={loading}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">{t("common.low")}</SelectItem>
-                <SelectItem value="medium">{t("common.medium")}</SelectItem>
-                <SelectItem value="high">{t("common.high")}</SelectItem>
-                <SelectItem value="critical">{t("common.critical")}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="notes">{t("familyForm.notes")}</Label>
-            <Textarea
-              id="notes"
-              value={familyData.notes}
-              className="text-sm sm:text-base"
-              onChange={(e) => setFamilyData({ ...familyData, notes: e.target.value })}
-              placeholder={t("familyForm.notesPlaceholder")}
-              rows={3}
-              disabled={loading}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Documents Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("familyForm.supportingDocuments")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <DocumentUpload
-            documents={documents}
-            onChange={setDocuments}
-            disabled={loading}
-          />
-        </CardContent>
-      </Card>
-
-      {/* Add Beneficiary Section */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("familyForm.addFamilyMember")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-  <div className="space-y-2">
-<Label htmlFor="benFullName">{t("familyForm.fullName")}</Label>
-      <Input
-        id="benFullName"
-        className="text-sm sm:text-base"
-        value={currentBeneficiary.fullName}
-        onChange={(e) =>
-          setCurrentBeneficiary({ ...currentBeneficiary, fullName: e.target.value })
-        }
-        placeholder={t("familyForm.fullNamePlaceholder")}
-        disabled={loading}
-    />
-  </div>
-  <div className="space-y-2">
-<Label htmlFor="benAgeGroup">{t("familyForm.age")}</Label>
-      <Select
-        value={currentBeneficiary.ageGroup}
-        onValueChange={(value) => handleAgeGroupChange(value as "child" | "teen" | "adult")}
-        disabled={loading}
+    <>
+      <form
+        ref={formRef}
+        onSubmit={(e) => handleFormSubmit(e, false)}
+        noValidate
+        className="space-y-6 max-w-4xl mx-auto pb-12"
       >
-        <SelectTrigger id="benAgeGroup">
-          <SelectValue placeholder={t("familyForm.agePlaceholder")} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="child">{t("familyForm.ageChild")}</SelectItem>
-          <SelectItem value="teen">{t("familyForm.ageTeen")}</SelectItem>
-          <SelectItem value="adult">{t("familyForm.ageAdult")}</SelectItem>
-        </SelectContent>
-      </Select>
-  </div>
-  
-</div>
+        {/* Offline Banner */}
+        <OfflineBanner isOnline={isOnline} wasOffline={wasOffline} />
 
-<div className="space-y-2">
-<Label htmlFor="benGender">{t("familyForm.gender")}</Label>
-      <Select
-        value={currentBeneficiary.gender}
-        onValueChange={(value) =>
-          setCurrentBeneficiary({ ...currentBeneficiary, gender: value })
-        }
-        disabled={loading}
-      >
-        <SelectTrigger>
-          <SelectValue placeholder={t("familyForm.genderPlaceholder")} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="male">{t("common.male")}</SelectItem>
-          <SelectItem value="female">{t("common.female")}</SelectItem>
-          <SelectItem value="other">{t("common.other")}</SelectItem>
-        </SelectContent>
-      </Select>
-</div>
-
-<ImageUpload
-  label={t("familyForm.memberPhoto")}
-  value={currentBeneficiary.photoUrl}
-  onChange={(url) => setCurrentBeneficiary({ ...currentBeneficiary, photoUrl: url })}
-  disabled={loading}
-/>
-
-<div className="space-y-4">
-    <div className="flex items-center space-x-2">
-      <Switch
-        id="benOrphan"
-        checked={currentBeneficiary.isOrphan}
-        onCheckedChange={(checked) =>
-          setCurrentBeneficiary({
-            ...currentBeneficiary,
-            isOrphan: checked,
-            orphanType: checked ? currentBeneficiary.orphanType : "none",
-            memberClassification: checked ? "orphan" : "",
-          })
-        }
-        disabled={loading}
-      />
-      <Label htmlFor="benOrphan">{t("familyForm.orphanToggle")}</Label>
-    </div>
-
-    {currentBeneficiary.isOrphan && (
-      <div className="space-y-2">
-        <Label htmlFor="benOrphanType">{t("familyForm.orphanType")}</Label>
-        <Select
-          value={currentBeneficiary.orphanType}
-          onValueChange={(value) =>
-            setCurrentBeneficiary({ ...currentBeneficiary, orphanType: value, memberClassification: "orphan" })
-          }
-          disabled={loading}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={t("familyForm.orphanTypePlaceholder")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="mother">{t("familyForm.lostMother")}</SelectItem>
-            <SelectItem value="father">{t("familyForm.lostFather")}</SelectItem>
-            <SelectItem value="both">{t("familyForm.lostBoth")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    )}
-  </div>
-
-{currentBeneficiary.ageGroup && currentBeneficiary.ageGroup === "adult" && (
-  <div className="space-y-2">
-    <Label htmlFor="benClassification">{t("familyForm.classification")}</Label>
-    <Select
-      value={currentBeneficiary.memberClassification}
-      onValueChange={(value) =>
-        setCurrentBeneficiary({ ...currentBeneficiary, memberClassification: value })
-      }
-      disabled={loading}
-    >
-      <SelectTrigger id="benClassification">
-        <SelectValue placeholder={t("familyForm.classificationPlaceholder")} />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="none">{t("familyForm.classificationNone")}</SelectItem>
-        <SelectItem value="disabled_disease">
-          <span className="flex items-center gap-2"><Heart className="h-4 w-4 text-pink-500" /> {t("familyForm.classificationDisabled")}</span>
-        </SelectItem>
-        <SelectItem value="old_age">
-          <span className="flex items-center gap-2"><Accessibility className="h-4 w-4 text-purple-500" /> {t("familyForm.classificationOldAge")}</span>
-        </SelectItem>
-        <SelectItem value="single_mother">
-          <span className="flex items-center gap-2"><Home className="h-4 w-4 text-amber-500" /> {t("familyForm.classificationSingleMother")}</span>
-        </SelectItem>
-      </SelectContent>
-    </Select>
-  </div>
-)}
-
-          <Button
-            type="button"
-            onClick={addBeneficiary}
-            disabled={loading}
-            className="w-full"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            {t("familyForm.addToFamily")}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Select Head of Family */}
-      {beneficiaries.filter(b => b.beneficiaryType === "adult").length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("familyForm.headOfFamily")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <Label htmlFor="selectHead">{t("familyForm.selectHead")}</Label>
-              <Select
-                value={beneficiaries.find(b => b.isFamilyHead)?.tempId || "none"}
-                onValueChange={(tempId) => {
-                  setBeneficiaries(beneficiaries.map(b => ({
-                    ...b,
-                    isFamilyHead: b.tempId === tempId
-                  })));
-                }}
-                disabled={loading}
+        {/* Draft Restore Notice if available */}
+        {showRestoreBanner && draftTimestamp && (
+          <div className="flex items-center justify-between p-3 rounded-lg bg-primary/10 border border-primary/20 text-xs sm:text-sm animate-in fade-in-50 duration-200">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="h-4 w-4 text-primary flex-shrink-0" />
+              <span>
+                You have a saved draft from {draftTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={dismissRestoreBanner}
+                className="h-7 text-xs text-muted-foreground hover:text-foreground"
               >
-                <SelectTrigger id="selectHead">
-                  <SelectValue placeholder={t("familyForm.selectHeadPlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t("familyForm.noHeadSelected")}</SelectItem>
-                  {beneficiaries
-                    .filter(b => b.beneficiaryType === "adult")
-                    .map((ben) => (
-                      <SelectItem key={ben.tempId} value={ben.tempId}>
-                        {ben.fullName}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {t("familyForm.headHelper")}
-              </p>
+                Dismiss
+              </Button>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={restoreDraft}
+                className="h-7 text-xs"
+              >
+                Restore Draft
+              </Button>
             </div>
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      {/* Beneficiaries List */}
-      {beneficiaries.length > 0 && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>{t("familyForm.familyMembers", { count: beneficiaries.length })}</CardTitle>
-              <div className="text-sm text-muted-foreground">
-                {t("familyForm.adults")}: {beneficiaries.filter(b => b.beneficiaryType === "adult").length} • 
-                {t("familyForm.children")}: {beneficiaries.filter(b => b.beneficiaryType === "child").length}
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {beneficiaries.map((ben) => (
-                <div key={ben.tempId} className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center gap-4">
-                    {ben.photoUrl ? (
-                      <div className="w-12 h-12 rounded-full overflow-hidden border-2">
-                        <img src={ben.photoUrl} alt={ben.fullName} className="w-full h-full object-cover" />
-                      </div>
-                    ) : (
-                      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                        <User className="h-6 w-6" />
-                      </div>
-                    )}
-                    <div>
-                      <p className="font-medium">{ben.fullName} {ben.isFamilyHead && `(${t("familyForm.familyHead")})`}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {ben.ageGroup ? t(`familyForm.age${ben.ageGroup.charAt(0).toUpperCase() + ben.ageGroup.slice(1)}`) : ""} • {ben.gender ? t(`common.${ben.gender}`) : ""} • {t("common.members")}
-                        {ben.relationshipToHead && ` • ${ben.relationshipToHead}`}
-                      </p>
-                    </div>
+        {/* Section 1: Family Basic Information */}
+        <FormSection
+          title={t("familyForm.familyInformation")}
+          description="Enter core identity, emergency level, and verified contact details."
+          icon={<Users className="h-5 w-5" />}
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+            {/* Family Name */}
+            <AccessibleFormField
+              id="familyName"
+              label={t("familyForm.familyName")}
+              required
+              helperText="Legal surname or household identification title."
+              error={getFieldError("familyName")}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  value={familyData.familyName}
+                  onChange={(e) =>
+                    setFamilyData({ ...familyData, familyName: e.target.value })
+                  }
+                  onBlur={() => handleBlur("familyName")}
+                  placeholder={t("familyForm.familyNamePlaceholder")}
+                  disabled={loading || savingAnother}
+                  className="transition-all duration-150 focus-visible:ring-2"
+                />
+              )}
+            </AccessibleFormField>
+
+            {/* Primary Phone */}
+            <AccessibleFormField
+              id="primaryPhone"
+              label={t("familyForm.phoneNumber")}
+              required
+              helperText={t("familyForm.phoneHint") || "Ethiopian phone number (+251 or 09/07)."}
+              error={getFieldError("primaryPhone")}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  ref={phoneInputRef}
+                  type="tel"
+                  inputMode="tel"
+                  value={familyData.primaryPhone}
+                  onChange={(e) =>
+                    handlePhoneChangeWithCursor(e.target, (formatted) =>
+                      setFamilyData({ ...familyData, primaryPhone: formatted })
+                    )
+                  }
+                  onBlur={() => handleBlur("primaryPhone")}
+                  placeholder={t("familyForm.phonePlaceholder") || "+251 91 123 4567"}
+                  disabled={loading || savingAnother}
+                  className="transition-all duration-150 focus-visible:ring-2 font-mono text-sm sm:text-base"
+                />
+              )}
+            </AccessibleFormField>
+
+            {/* Urgency Level */}
+            <AccessibleFormField
+              id="urgencyLevel"
+              label={t("familyForm.urgencyLevel")}
+              required
+              helperText="Assessment tier determines aid prioritization."
+            >
+              {(fieldProps) => (
+                <Select
+                  value={familyData.urgencyLevel}
+                  onValueChange={(value) =>
+                    setFamilyData({ ...familyData, urgencyLevel: value })
+                  }
+                  disabled={loading || savingAnother}
+                >
+                  <SelectTrigger id={fieldProps.id} aria-describedby={fieldProps["aria-describedby"]}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="low">{t("common.low")}</SelectItem>
+                    <SelectItem value="medium">{t("common.medium")}</SelectItem>
+                    <SelectItem value="high">{t("common.high")}</SelectItem>
+                    <SelectItem value="critical">{t("common.critical")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </AccessibleFormField>
+
+            {/* Optional Description / Situation */}
+            <AccessibleFormField
+              id="description"
+              label="Overview / Situation"
+              optionalLabel="Optional"
+              helperText="Brief summary of hardship or family status."
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  value={familyData.description}
+                  onChange={(e) =>
+                    setFamilyData({ ...familyData, description: e.target.value })
+                  }
+                  placeholder="e.g. Internally displaced, single parent household"
+                  disabled={loading || savingAnother}
+                />
+              )}
+            </AccessibleFormField>
+          </div>
+
+          {/* Notes */}
+          <AccessibleFormField
+            id="notes"
+            label={t("familyForm.notes")}
+            optionalLabel="Optional"
+            helperText="Internal case notes, medical flags, or delivery instructions."
+          >
+            {(fieldProps) => (
+              <Textarea
+                {...fieldProps}
+                value={familyData.notes}
+                onChange={(e) =>
+                  setFamilyData({ ...familyData, notes: e.target.value })
+                }
+                placeholder={t("familyForm.notesPlaceholder")}
+                rows={3}
+                disabled={loading || savingAnother}
+                className="resize-y min-h-[72px]"
+              />
+            )}
+          </AccessibleFormField>
+
+          {/* Collapsible: Living Conditions & Address (Optional Import Fields) */}
+          <div className="pt-2">
+            <Collapsible
+              open={isHousingOpen}
+              onOpenChange={setIsHousingOpen}
+              className="rounded-xl border border-border/60 bg-muted/20 p-4 transition-all"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                    <Home className="h-4 w-4" />
                   </div>
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-semibold text-foreground flex items-center gap-1.5">
+                      Living Conditions & Structured Address
+                      <span className="text-[11px] font-normal text-muted-foreground">(Optional)</span>
+                    </h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      Secondary phone, tenancy, rent, and local administrative landmarks.
+                    </p>
+                  </div>
+                </div>
+                <CollapsibleTrigger asChild>
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    onClick={() => removeBeneficiary(ben.tempId)}
-                    disabled={loading}
+                    size="sm"
+                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    {isHousingOpen ? "Hide" : "Show Fields"}
+                    <ChevronDown className={cn("ml-1 h-3.5 w-3.5 transition-transform duration-200", isHousingOpen && "rotate-180")} />
                   </Button>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                </CollapsibleTrigger>
+              </div>
 
-      {/* Submit Button */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-4">
-        <Button
-          className="w-full sm:w-auto sm:justify-self-start"
-          type="button"
-          variant="outline"
-          onClick={() => navigate("/dashboard/families")}
-          disabled={loading}
+              <CollapsibleContent className="pt-4 mt-3 border-t border-border/40 space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Secondary Phone */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="secondaryPhone" className="text-xs font-medium text-foreground">
+                      Secondary Contact Phone
+                    </Label>
+                    <Input
+                      id="secondaryPhone"
+                      type="tel"
+                      value={familyData.secondaryPhone}
+                      onChange={(e) =>
+                        handlePhoneChangeWithCursor(e.target, (formatted) =>
+                          setFamilyData({ ...familyData, secondaryPhone: formatted })
+                        )
+                      }
+                      placeholder="+251 91 234 5678"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Housing Status */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="housingStatus" className="text-xs font-medium text-foreground">
+                      Housing Status
+                    </Label>
+                    <Select
+                      value={familyData.housingStatus || "none"}
+                      onValueChange={(val) =>
+                        setFamilyData({
+                          ...familyData,
+                          housingStatus: val === "none" ? "" : val,
+                        })
+                      }
+                      disabled={loading || savingAnother}
+                    >
+                      <SelectTrigger id="housingStatus" className="h-9 text-xs rounded-lg">
+                        <SelectValue placeholder="Select housing status" />
+                      </SelectTrigger>
+                      <SelectContent className="text-xs">
+                        <SelectItem value="none">Not specified</SelectItem>
+                        <SelectItem value="rent">Rented House</SelectItem>
+                        <SelectItem value="own">Self-Owned Property</SelectItem>
+                        <SelectItem value="sublet">Sublet / Shared Room</SelectItem>
+                        <SelectItem value="other">Informal / Sheltered</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Monthly Rent (ETB) */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="monthlyRentAmount" className="text-xs font-medium text-foreground">
+                      Monthly Rent (ETB)
+                    </Label>
+                    <Input
+                      id="monthlyRentAmount"
+                      type="number"
+                      min="0"
+                      value={familyData.monthlyRentAmount}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, monthlyRentAmount: e.target.value })
+                      }
+                      placeholder="e.g. 3500"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Sub-city */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="subCity" className="text-xs font-medium text-foreground">
+                      Sub-city (Kifle Ketema)
+                    </Label>
+                    <Input
+                      id="subCity"
+                      value={familyData.subCity}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, subCity: e.target.value })
+                      }
+                      placeholder="e.g. Bole, Kirkos, Yeka"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Woreda */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="woreda" className="text-xs font-medium text-foreground">
+                      Woreda
+                    </Label>
+                    <Input
+                      id="woreda"
+                      value={familyData.woreda}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, woreda: e.target.value })
+                      }
+                      placeholder="e.g. 03 or Woreda 12"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Zone & Block */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="zone" className="text-xs font-medium text-foreground">
+                        Zone
+                      </Label>
+                      <Input
+                        id="zone"
+                        value={familyData.zone}
+                        onChange={(e) =>
+                          setFamilyData({ ...familyData, zone: e.target.value })
+                        }
+                        placeholder="Zone 1"
+                        disabled={loading || savingAnother}
+                        className="h-9 text-xs rounded-lg"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="block" className="text-xs font-medium text-foreground">
+                        Block
+                      </Label>
+                      <Input
+                        id="block"
+                        value={familyData.block}
+                        onChange={(e) =>
+                          setFamilyData({ ...familyData, block: e.target.value })
+                        }
+                        placeholder="Block A"
+                        disabled={loading || savingAnother}
+                        className="h-9 text-xs rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  {/* House Number */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="houseNumber" className="text-xs font-medium text-foreground">
+                      House Number
+                    </Label>
+                    <Input
+                      id="houseNumber"
+                      value={familyData.houseNumber}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, houseNumber: e.target.value })
+                      }
+                      placeholder="e.g. 1045 or New"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Landmark */}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="landmark" className="text-xs font-medium text-foreground">
+                      Prominent Landmark
+                    </Label>
+                    <Input
+                      id="landmark"
+                      value={familyData.landmark}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, landmark: e.target.value })
+                      }
+                      placeholder="e.g. Behind Health Center"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Local Mosque */}
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="localMosque" className="text-xs font-medium text-foreground">
+                      Local Mosque
+                    </Label>
+                    <Input
+                      id="localMosque"
+                      value={familyData.localMosque}
+                      onChange={(e) =>
+                        setFamilyData({ ...familyData, localMosque: e.target.value })
+                      }
+                      placeholder="e.g. Bilal Mosque / Al-Noor"
+                      disabled={loading || savingAnother}
+                      className="h-9 text-xs rounded-lg"
+                    />
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </FormSection>
+
+        {/* Section 2: Supporting Documents (Progressive Disclosure) */}
+        <FormSection
+          title={t("familyForm.supportingDocuments")}
+          description="Upload national ID, kebele letters, or medical verification certificates."
+          icon={<FileText className="h-5 w-5" />}
+          collapsible
+          defaultOpen={documents.length > 0}
+          badge={
+            documents.length > 0 ? (
+              <span className="text-xs bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full">
+                {documents.length} file{documents.length > 1 ? "s" : ""}
+              </span>
+            ) : undefined
+          }
         >
-          {t("common.cancel")}
-        </Button>
-        <Button
-        className="w-full sm:w-auto sm:justify-self-end"
-        type="submit" disabled={loading || beneficiaries.length === 0}>
-          {loading ? (
-            <>{t("common.loading")}</>
-          ) : (
-            <>
-              <Save className="h-4 w-4 mr-2" />
-              {t("familyForm.registerFamily", { count: beneficiaries.length })}
-            </>
+          <DocumentUpload
+            documents={documents}
+            onChange={setDocuments}
+            disabled={loading || savingAnother}
+          />
+        </FormSection>
+
+        {/* Section 3: Family Members */}
+        <FormSection
+          title={t("familyForm.addFamilyMember")}
+          description="Add all living members in this household. One adult must be designated as Head of Family."
+          icon={<Heart className="h-5 w-5" />}
+          badge={
+            beneficiaries.length > 0 ? (
+              <span className="text-xs bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full">
+                {beneficiaries.length} added
+              </span>
+            ) : undefined
+          }
+        >
+          {/* Member intake card */}
+          <div className="p-4 sm:p-5 rounded-xl border bg-muted/20 dark:bg-muted/10 space-y-4">
+            <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <Plus className="h-4 w-4 text-primary" />
+              Member Information
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Member Full Name */}
+              <AccessibleFormField
+                id="benFullName"
+                label={t("familyForm.fullName")}
+                required
+                error={memberErrors.fullName}
+              >
+                {(fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    value={currentBeneficiary.fullName}
+                    onChange={(e) => {
+                      setCurrentBeneficiary({
+                        ...currentBeneficiary,
+                        fullName: e.target.value,
+                      });
+                      if (memberErrors.fullName) {
+                        setMemberErrors((prev) => ({ ...prev, fullName: "" }));
+                      }
+                    }}
+                    placeholder={t("familyForm.fullNamePlaceholder")}
+                    disabled={loading || savingAnother}
+                  />
+                )}
+              </AccessibleFormField>
+
+              {/* Age Group */}
+              <AccessibleFormField
+                id="benAgeGroup"
+                label={t("familyForm.age")}
+                required
+                error={memberErrors.ageGroup}
+              >
+                {(fieldProps) => (
+                  <Select
+                    value={currentBeneficiary.ageGroup}
+                    onValueChange={(value) =>
+                      handleAgeGroupChange(value as "child" | "teen" | "adult")
+                    }
+                    disabled={loading || savingAnother}
+                  >
+                    <SelectTrigger id={fieldProps.id}>
+                      <SelectValue placeholder={t("familyForm.agePlaceholder")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="child">{t("familyForm.ageChild")} (0–12)</SelectItem>
+                      <SelectItem value="teen">{t("familyForm.ageTeen")} (13–17)</SelectItem>
+                      <SelectItem value="adult">{t("familyForm.ageAdult")} (18+)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </AccessibleFormField>
+
+              {/* Gender */}
+              <AccessibleFormField
+                id="benGender"
+                label={t("familyForm.gender")}
+                optionalLabel="Optional"
+              >
+                {(fieldProps) => (
+                  <Select
+                    value={currentBeneficiary.gender}
+                    onValueChange={(value) =>
+                      setCurrentBeneficiary({
+                        ...currentBeneficiary,
+                        gender: value,
+                      })
+                    }
+                    disabled={loading || savingAnother}
+                  >
+                    <SelectTrigger id={fieldProps.id}>
+                      <SelectValue placeholder={t("familyForm.genderPlaceholder")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="male">{t("common.male")}</SelectItem>
+                      <SelectItem value="female">{t("common.female")}</SelectItem>
+                      <SelectItem value="other">{t("common.other")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </AccessibleFormField>
+            </div>
+
+            {/* Member Photo */}
+            <div className="pt-1">
+              <ImageUpload
+                label={t("familyForm.memberPhoto")}
+                value={currentBeneficiary.photoUrl}
+                onChange={(url) =>
+                  setCurrentBeneficiary({ ...currentBeneficiary, photoUrl: url })
+                }
+                disabled={loading || savingAnother}
+              />
+            </div>
+
+            {/* Conditional child orphan toggle */}
+            {currentBeneficiary.ageGroup && currentBeneficiary.ageGroup !== "adult" && (
+              <div className="p-3 rounded-lg border bg-background/50 space-y-3 animate-in fade-in-50 duration-150">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label htmlFor="benOrphan" className="text-sm font-medium cursor-pointer">
+                      {t("familyForm.orphanToggle")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Mark if child has lost one or both parents
+                    </p>
+                  </div>
+                  <Switch
+                    id="benOrphan"
+                    checked={currentBeneficiary.isOrphan}
+                    onCheckedChange={(checked) =>
+                      setCurrentBeneficiary({
+                        ...currentBeneficiary,
+                        isOrphan: checked,
+                        orphanType: checked ? currentBeneficiary.orphanType : "none",
+                        memberClassification: checked ? "orphan" : "",
+                      })
+                    }
+                    disabled={loading || savingAnother}
+                  />
+                </div>
+
+                {currentBeneficiary.isOrphan && (
+                  <div className="pt-2 animate-in fade-in-50 duration-150">
+                    <AccessibleFormField
+                      id="benOrphanType"
+                      label={t("familyForm.orphanType")}
+                      required
+                    >
+                      {(fieldProps) => (
+                        <Select
+                          value={currentBeneficiary.orphanType}
+                          onValueChange={(value) =>
+                            setCurrentBeneficiary({
+                              ...currentBeneficiary,
+                              orphanType: value,
+                              memberClassification: "orphan",
+                            })
+                          }
+                          disabled={loading || savingAnother}
+                        >
+                          <SelectTrigger id={fieldProps.id}>
+                            <SelectValue placeholder={t("familyForm.orphanTypePlaceholder")} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="mother">{t("familyForm.lostMother")}</SelectItem>
+                            <SelectItem value="father">{t("familyForm.lostFather")}</SelectItem>
+                            <SelectItem value="both">{t("familyForm.lostBoth")}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </AccessibleFormField>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Conditional adult classification */}
+            {currentBeneficiary.ageGroup === "adult" && (
+              <div className="animate-in fade-in-50 duration-150">
+                <AccessibleFormField
+                  id="benClassification"
+                  label={t("familyForm.classification")}
+                  helperText="Special vulnerability category if applicable."
+                >
+                  {(fieldProps) => (
+                    <Select
+                      value={currentBeneficiary.memberClassification || "none"}
+                      onValueChange={(value) =>
+                        setCurrentBeneficiary({
+                          ...currentBeneficiary,
+                          memberClassification: value === "none" ? "" : value,
+                        })
+                      }
+                      disabled={loading || savingAnother}
+                    >
+                      <SelectTrigger id={fieldProps.id}>
+                        <SelectValue placeholder={t("familyForm.classificationPlaceholder")} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{t("familyForm.classificationNone")}</SelectItem>
+                        <SelectItem value="disabled_disease">
+                          <span className="flex items-center gap-2">
+                            <Heart className="h-4 w-4 text-pink-500" />
+                            {t("familyForm.classificationDisabled")}
+                          </span>
+                        </SelectItem>
+                        <SelectItem value="old_age">
+                          <span className="flex items-center gap-2">
+                            <Accessibility className="h-4 w-4 text-purple-500" />
+                            {t("familyForm.classificationOldAge")}
+                          </span>
+                        </SelectItem>
+                        <SelectItem value="single_mother">
+                          <span className="flex items-center gap-2">
+                            <Home className="h-4 w-4 text-amber-500" />
+                            {t("familyForm.classificationSingleMother")}
+                          </span>
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </AccessibleFormField>
+              </div>
+            )}
+
+            {/* Collapsible: Member Detailed Socio-Economic Profile (Optional) */}
+            <Collapsible
+              open={isMemberDetailsOpen}
+              onOpenChange={setIsMemberDetailsOpen}
+              className="rounded-xl border border-border/50 bg-muted/20 p-3 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
+                  <User className="h-3.5 w-3.5 text-primary" />
+                  Detailed Socio-Economic Profile (Optional)
+                </span>
+                <CollapsibleTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    {isMemberDetailsOpen ? "Hide Details" : "Add Details"}
+                    <ChevronDown className={cn("ml-1 h-3.5 w-3.5 transition-transform duration-200", isMemberDetailsOpen && "rotate-180")} />
+                  </Button>
+                </CollapsibleTrigger>
+              </div>
+
+              <CollapsibleContent className="space-y-3 pt-2 border-t border-border/40">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Exact Age */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memAge" className="text-xs font-medium text-muted-foreground">Exact Age (Years)</Label>
+                    <Input
+                      id="memAge"
+                      type="number"
+                      min="0"
+                      max="130"
+                      placeholder="e.g. 34"
+                      value={currentBeneficiary.age || ""}
+                      onChange={(e) => setCurrentBeneficiary({ ...currentBeneficiary, age: e.target.value })}
+                      className="h-8 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Relationship to Head */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memRel" className="text-xs font-medium text-muted-foreground">Relationship to Head</Label>
+                    <Select
+                      value={currentBeneficiary.relationshipToHead || "other"}
+                      onValueChange={(val) => setCurrentBeneficiary({ ...currentBeneficiary, relationshipToHead: val })}
+                    >
+                      <SelectTrigger id="memRel" className="h-8 text-xs rounded-lg">
+                        <SelectValue placeholder="Select relationship" />
+                      </SelectTrigger>
+                      <SelectContent className="text-xs">
+                        <SelectItem value="self">Self (Head)</SelectItem>
+                        <SelectItem value="spouse">Spouse</SelectItem>
+                        <SelectItem value="child">Child / Dependent</SelectItem>
+                        <SelectItem value="parent">Parent</SelectItem>
+                        <SelectItem value="sibling">Sibling</SelectItem>
+                        <SelectItem value="other">Other Relative</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Education Status */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memEdu" className="text-xs font-medium text-muted-foreground">Education Level</Label>
+                    <Input
+                      id="memEdu"
+                      placeholder="e.g. Primary, Grade 8, Illiterate..."
+                      value={currentBeneficiary.educationStatus || ""}
+                      onChange={(e) => setCurrentBeneficiary({ ...currentBeneficiary, educationStatus: e.target.value })}
+                      className="h-8 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Health Status */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memHealth" className="text-xs font-medium text-muted-foreground">Health Status</Label>
+                    <Input
+                      id="memHealth"
+                      placeholder="e.g. Healthy, Diabetes, Asthma..."
+                      value={currentBeneficiary.healthStatus || ""}
+                      onChange={(e) => setCurrentBeneficiary({ ...currentBeneficiary, healthStatus: e.target.value })}
+                      className="h-8 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Occupation */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memOcc" className="text-xs font-medium text-muted-foreground">Occupation</Label>
+                    <Input
+                      id="memOcc"
+                      placeholder="e.g. Day Laborer, Trader, None..."
+                      value={currentBeneficiary.occupation || ""}
+                      onChange={(e) => setCurrentBeneficiary({ ...currentBeneficiary, occupation: e.target.value })}
+                      className="h-8 text-xs rounded-lg"
+                    />
+                  </div>
+
+                  {/* Monthly Income (ETB) */}
+                  <div className="space-y-1">
+                    <Label htmlFor="memIncome" className="text-xs font-medium text-muted-foreground">Monthly Income (ETB)</Label>
+                    <Input
+                      id="memIncome"
+                      type="number"
+                      min="0"
+                      placeholder="e.g. 2500"
+                      value={currentBeneficiary.monthlyIncome || ""}
+                      onChange={(e) => setCurrentBeneficiary({ ...currentBeneficiary, monthlyIncome: e.target.value })}
+                      className="h-8 text-xs rounded-lg"
+                    />
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+
+            {/* Add to family button */}
+            <Button
+              type="button"
+              onClick={addBeneficiary}
+              disabled={loading || savingAnother}
+              className="w-full sm:w-auto"
+              variant="secondary"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              {t("familyForm.addToFamily")}
+            </Button>
+          </div>
+
+          {/* Members list display & head selection */}
+          {beneficiaries.length > 0 && (
+            <div className="space-y-4 pt-2">
+              {/* Head of Family Selection Card */}
+              {beneficiaries.some((b) => b.beneficiaryType === "adult") && (
+                <div className="p-4 rounded-xl border bg-primary/5 dark:bg-primary/10 space-y-2">
+                  <Label htmlFor="selectHead" className="text-sm font-semibold flex items-center gap-1.5">
+                    <User className="h-4 w-4 text-primary" />
+                    {t("familyForm.headOfFamily")} *
+                  </Label>
+                  <Select
+                    value={beneficiaries.find((b) => b.isFamilyHead)?.tempId || "none"}
+                    onValueChange={(tempId) => {
+                      setBeneficiaries(
+                        beneficiaries.map((b) => ({
+                          ...b,
+                          isFamilyHead: b.tempId === tempId,
+                        }))
+                      );
+                    }}
+                    disabled={loading || savingAnother}
+                  >
+                    <SelectTrigger id="selectHead" className="bg-background">
+                      <SelectValue placeholder={t("familyForm.selectHeadPlaceholder")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">{t("familyForm.noHeadSelected")}</SelectItem>
+                      {beneficiaries
+                        .filter((b) => b.beneficiaryType === "adult")
+                        .map((ben) => (
+                          <SelectItem key={ben.tempId} value={ben.tempId}>
+                            {ben.fullName} (Adult)
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {t("familyForm.headHelper") || "One adult member must be designated as household head."}
+                  </p>
+                </div>
+              )}
+
+              {/* Members listing */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+                  <span>
+                    {beneficiaries.length} Member{beneficiaries.length > 1 ? "s" : ""} added
+                  </span>
+                  <span>
+                    {beneficiaries.filter((b) => b.beneficiaryType === "adult").length} Adults •{" "}
+                    {beneficiaries.filter((b) => b.beneficiaryType === "child").length} Children
+                  </span>
+                </div>
+
+                <div className="divide-y divide-border border rounded-xl overflow-hidden bg-card">
+                  {beneficiaries.map((ben) => (
+                    <div
+                      key={ben.tempId}
+                      className="flex items-center justify-between p-3 sm:p-4 hover:bg-muted/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {ben.photoUrl ? (
+                          <div className="w-10 h-10 rounded-full overflow-hidden border flex-shrink-0">
+                            <img
+                              src={ben.photoUrl}
+                              alt={ben.fullName}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center flex-shrink-0 text-muted-foreground">
+                            <User className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="font-medium text-sm text-foreground truncate flex items-center gap-2">
+                            <span>{ben.fullName}</span>
+                            {ben.isFamilyHead && (
+                              <span className="text-[11px] font-semibold bg-primary/15 text-primary px-2 py-0.5 rounded-full">
+                                {t("familyForm.familyHead") || "Head"}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {ben.ageGroup ? t(`familyForm.age${ben.ageGroup.charAt(0).toUpperCase() + ben.ageGroup.slice(1)}`) : ""}
+                            {ben.age ? ` (${ben.age} yrs)` : ""}
+                            {ben.relationshipToHead && ben.relationshipToHead !== "other" ? ` • ${ben.relationshipToHead}` : ""}
+                            {ben.gender ? ` • ${t(`common.${ben.gender}`)}` : ""}
+                            {ben.isOrphan ? ` • Orphan (${ben.orphanType})` : ""}
+                            {ben.occupation ? ` • ${ben.occupation}` : ""}
+                            {ben.monthlyIncome ? ` (${ben.monthlyIncome} ETB)` : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => removeBeneficiary(ben.tempId)}
+                        disabled={loading || savingAnother}
+                        className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full"
+                        aria-label={`Remove ${ben.fullName}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           )}
-        </Button>
-      </div>
-    </form>
+
+          {/* Inline error for missing members or missing head */}
+          {getFieldError("members") && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-destructive/10 text-destructive text-xs font-medium flex items-center gap-2 animate-in fade-in-50 duration-150"
+            >
+              <AlertCircle className="h-4 w-4 flex-shrink-0" />
+              <span>{getFieldError("members")}</span>
+            </div>
+          )}
+        </FormSection>
+
+        {/* Form Action Bar */}
+        <FormActionsBar
+          submitLabel={
+            beneficiaries.length > 0
+              ? t("familyForm.registerFamily", { count: beneficiaries.length }) || `Register Family (${beneficiaries.length})`
+              : "Register Family"
+          }
+          submitIcon={<Save className="h-4 w-4 mr-2" />}
+          cancelLabel={t("common.cancel") || "Cancel"}
+          isSubmitting={loading}
+          isSavingAndAdding={savingAnother}
+          isDisabled={loading || savingAnother}
+          onCancel={() => requestSafeClose(() => navigate("/dashboard/families"))}
+          saveAndAddAnotherLabel="Save & Add Another"
+          onSaveAndAddAnother={() => handleFormSubmit(undefined, true)}
+          draftStatus={{
+            hasDraft,
+            isSaving: isDraftSaving,
+            lastSaved: draftTimestamp,
+          }}
+          isSticky
+        />
+      </form>
+
+      {/* Unsaved Changes Confirmation Dialog */}
+      <UnsavedChangesDialog
+        open={showConfirmModal}
+        title="Discard unsaved family data?"
+        description="You have unsaved changes in this registration form. If you leave now, the information entered will be discarded."
+        confirmLabel="Discard & Leave"
+        cancelLabel="Continue Editing"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 }
