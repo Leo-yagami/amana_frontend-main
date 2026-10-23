@@ -43,6 +43,8 @@ import {
 import { familyApi, dashboardApi } from "@/services/api.service";
 import { Family, FamilyFilters } from "@/types/api";
 import { exportFamiliesToExcel } from "@/utils/familyExport";
+import { FamilyMoreFiltersContent } from "./components/FamilyMoreFiltersContent";
+import { countActiveExtendedFilters } from "@/utils/familyFilters";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -93,6 +95,7 @@ import FamilyVerificationModal from "./components/verification/FamilyVerificatio
 import BatchVerificationWizardModal from "./components/verification/BatchVerificationWizardModal";
 import { useFamilyStatusMutations } from "./components/verification/useFamilyStatusMutations";
 import { calculateClassificationStats } from "@/utils/classificationStats";
+import { isFamilyIncomplete, getEffectiveRegistrationStatus } from "@/utils/familyStatus";
 import FamilyClassificationBadge from "@/components/FamilyClassificationBadge";
 import QuickFamilyRegistrationModal from "./components/QuickFamilyRegistrationModal";
 import ImportFamiliesModal from "./components/ImportFamiliesModal";
@@ -898,6 +901,9 @@ const FamilyRecord = React.memo(function FamilyRecord({
     </DropdownMenu>
   );
 
+  const incomplete = isFamilyIncomplete(family);
+  const effectiveStatus = getEffectiveRegistrationStatus(family);
+
   /* ── CARD SHAPE (below lg) ── */
   if (isCardView) {
     return (
@@ -945,7 +951,13 @@ const FamilyRecord = React.memo(function FamilyRecord({
               </span>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="truncate max-w-[120px] sm:max-w-[200px]">{family.familyHead || "Unknown Head"}</span>
+              {incomplete ? (
+                <span className="inline-flex items-center gap-1 text-destructive font-semibold">
+                  <AlertCircle className="w-3 h-3 shrink-0" /> No Head (Incomplete)
+                </span>
+              ) : (
+                <span className="truncate max-w-[120px] sm:max-w-[200px]">{family.familyHead}</span>
+              )}
               <span aria-hidden="true" className="shrink-0">•</span>
               <span className="shrink-0">{family?.members?.length || 0} members</span>
               <span aria-hidden="true" className="shrink-0">•</span>
@@ -962,7 +974,7 @@ const FamilyRecord = React.memo(function FamilyRecord({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-          <RegistrationStatusBadge status={family.registrationStatus} size="sm" />
+          <RegistrationStatusBadge status={effectiveStatus} size="sm" />
           {classification.length > 0 ? (
             <FamilyClassificationBadge classification={classification} t={t} short />
           ) : (
@@ -1004,7 +1016,13 @@ const FamilyRecord = React.memo(function FamilyRecord({
       <div className="flex flex-col min-w-0 pr-4">
         <span className="font-semibold text-foreground truncate block">{family.familyName}</span>
         <span className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5">
-          <span className="truncate max-w-[120px] lg:max-w-[200px]">{family.familyHead || "Unknown Head"}</span> 
+          {incomplete ? (
+            <span className="inline-flex items-center gap-1 text-destructive font-semibold">
+              <AlertCircle className="w-3 h-3 shrink-0" /> No Head (Incomplete)
+            </span>
+          ) : (
+            <span className="truncate max-w-[120px] lg:max-w-[200px]">{family.familyHead}</span>
+          )} 
           <span className="shrink-0">•</span> 
           <span className="shrink-0">{family?.members?.length || 0} members</span>
           {/* At lg the Code column folds away — keep the value visible here. */}
@@ -1023,7 +1041,7 @@ const FamilyRecord = React.memo(function FamilyRecord({
       )}
 
       <div>
-        <RegistrationStatusBadge status={family.registrationStatus} />
+        <RegistrationStatusBadge status={effectiveStatus} />
       </div>
 
       <div className="flex flex-wrap gap-1">
@@ -1157,13 +1175,17 @@ const Families2 = () => {
     );
   }, [urlUrgency]);
 
+  const extendedFilterCount = useMemo(() => {
+    return countActiveExtendedFilters(filters);
+  }, [filters]);
+
   const activeFilterCount = useMemo(() => {
     let n = 0;
     if (filters.registrationStatus) n++;
     if (filters.urgencyLevel) n++;
-    if (filters.region) n++;
+    n += extendedFilterCount;
     return n;
-  }, [filters.registrationStatus, filters.urgencyLevel, filters.region]);
+  }, [filters.registrationStatus, filters.urgencyLevel, extendedFilterCount]);
 
   const bulkDockRef = useRef<HTMLDivElement>(null);
   const bulkPillRef = useRef<HTMLDivElement>(null);
@@ -1265,6 +1287,29 @@ const Families2 = () => {
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
   const [batchWizardOpen, setBatchWizardOpen] = useState(false);
   const { revertToPending, batchRevertToPending } = useFamilyStatusMutations();
+
+  /* ── Mark as Pending confirmation dialog state ── */
+  const [pendingConfirmTarget, setPendingConfirmTarget] = useState<Family[] | null>(null);
+  const [isRevertingPending, setIsRevertingPending] = useState(false);
+
+  const handleConfirmPending = useCallback(async () => {
+    if (!pendingConfirmTarget || pendingConfirmTarget.length === 0) return;
+    setIsRevertingPending(true);
+    try {
+      if (pendingConfirmTarget.length === 1) {
+        await revertToPending(pendingConfirmTarget[0]);
+      } else {
+        await batchRevertToPending(pendingConfirmTarget);
+        setSelectedIds(new Set());
+        setSelectionMode(false);
+      }
+      setPendingConfirmTarget(null);
+    } catch (err) {
+      console.error("Failed to mark family as pending:", err);
+    } finally {
+      setIsRevertingPending(false);
+    }
+  }, [pendingConfirmTarget, revertToPending, batchRevertToPending]);
 
   /* ── Data fetching (unchanged) ────────────────────────────────────────── */
   const { data: familiesData, isLoading } = useQuery({
@@ -1562,9 +1607,46 @@ const Families2 = () => {
   }, [toast, t, queryClient]);
 
   const handleVerify = useCallback((family: Family) => {
+    if (isFamilyIncomplete(family)) {
+      toast({
+        title: "Family is incomplete",
+        description: "Cannot verify a family without a family head. Please edit the family to add a head first.",
+        variant: "destructive",
+      });
+    }
     setVerifyDialogFamily(family);
     setVerifyDialogOpen(true);
-  }, []);
+  }, [toast]);
+
+  const handleDockVerify = useCallback(() => {
+    if (selectedIds.size === 1) {
+      const fam = families.find((f: Family) => selectedIds.has(f._id));
+      if (fam) {
+        if (isFamilyIncomplete(fam)) {
+          toast({
+            title: "Cannot verify incomplete family",
+            description: "This family does not have a family head. Please edit the family to assign a head first.",
+            variant: "destructive",
+          });
+          navigate(`/dashboard/families/${fam._id}/edit`);
+          return;
+        }
+        handleVerify(fam);
+      }
+    } else if (selectedIds.size >= 2) {
+      const selectedFamilies = families.filter((f: Family) => selectedIds.has(f._id));
+      const allIncomp = selectedFamilies.every(isFamilyIncomplete);
+      if (allIncomp) {
+        toast({
+          title: "Cannot verify incomplete families",
+          description: "None of the selected families have a family head. Please edit them to assign heads first.",
+          variant: "destructive",
+        });
+        return;
+      }
+      setBatchWizardOpen(true);
+    }
+  }, [selectedIds, families, toast, navigate, handleVerify]);
 
   const handleBulkStatusUpdate = async (status: string) => {
     if (selectedIds.size === 0) return;
@@ -1667,7 +1749,21 @@ const Families2 = () => {
 
   const handleExportCSV = handleExportExcel; // Backwards compatibility alias
 
-  const resetFilters = () => setFilters({ page: 1, limit: 50, search: "" });
+  const resetFilters = () => {
+    setFilters({
+      page: 1,
+      limit: 50,
+      search: "",
+      region: undefined,
+      subCity: undefined,
+      housingStatus: undefined,
+      classification: undefined,
+      familySizeRange: undefined,
+      urgencyLevel: undefined,
+      registrationStatus: undefined,
+    });
+    setSearchParams({}, { replace: true });
+  };
 
   /* One action list, three surfaces. */
   const buildActions = useCallback(
@@ -1678,11 +1774,29 @@ const Families2 = () => {
         { key: "member", label: "Add Member", icon: UserPlus, run: () => navigate(`/dashboard/families/${family._id}/edit?focus=members`) },
         { key: "support", label: "Add Support", icon: Heart, tone: "primary", run: () => navigate(`/dashboard/support/new?familyId=${family._id}`) },
       ];
+      const incomplete = isFamilyIncomplete(family);
       if (family.registrationStatus !== "verified") {
-        actions.push({ key: "verify", label: "Verify Family", icon: CheckCircle2, tone: "success", run: () => handleVerify(family) });
+        if (incomplete) {
+          actions.push({
+            key: "edit_head",
+            label: "Edit to Add Head (Incomplete)",
+            icon: AlertCircle,
+            tone: "destructive",
+            run: () => {
+              toast({
+                title: "Family is incomplete",
+                description: "A family head is required before verifying. Please assign a head first.",
+                variant: "destructive",
+              });
+              navigate(`/dashboard/families/${family._id}/edit`);
+            },
+          });
+        } else {
+          actions.push({ key: "verify", label: "Verify Family", icon: CheckCircle2, tone: "success", run: () => handleVerify(family) });
+        }
       } else {
         actions.push({ key: "edit_classification", label: "Edit Classification", icon: CheckCircle2, tone: "success", run: () => handleVerify(family) });
-        actions.push({ key: "mark_pending", label: "Mark as Pending", icon: Clock, tone: "default", run: () => revertToPending(family) });
+        actions.push({ key: "mark_pending", label: "Mark as Pending", icon: Clock, tone: "default", run: () => setPendingConfirmTarget([family]) });
       }
       actions.push({ key: "delete", label: "Delete", icon: Trash2, tone: "destructive", run: () => handleDelete(family._id) });
       return actions;
@@ -1988,6 +2102,7 @@ const Families2 = () => {
                 <SelectItem value="all" className="rounded-lg cursor-pointer">All Statuses</SelectItem>
                 <SelectItem value="verified" className="rounded-lg cursor-pointer">Verified</SelectItem>
                 <SelectItem value="pending" className="rounded-lg cursor-pointer">Pending</SelectItem>
+                <SelectItem value="incomplete" className="rounded-lg cursor-pointer">Incomplete</SelectItem>
                 <SelectItem value="rejected" className="rounded-lg cursor-pointer">Rejected</SelectItem>
               </SelectContent>
             </Select>
@@ -2013,30 +2128,29 @@ const Families2 = () => {
                 <Button variant="ghost" size="sm" className="h-9 px-3 text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-lg ml-auto text-sm font-medium">
                   <SlidersHorizontal className="w-3.5 h-3.5 mr-2" />
                   More Filters
-                  {filters.region && (
-                    <span className="ml-2 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">1</span>
+                  {extendedFilterCount > 0 && (
+                    <span className="ml-2 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                      {extendedFilterCount}
+                    </span>
                   )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="end" className="w-80 p-4 rounded-2xl shadow-xl border-border/60">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between pb-2 border-b border-border/40">
-                    <h4 className="text-sm font-semibold">Extended Filters</h4>
-                    <Button variant="ghost" size="sm" onClick={resetFilters} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
-                      <RotateCcw className="w-3 h-3 mr-1" /> Reset
-                    </Button>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-xs font-medium text-muted-foreground" htmlFor="region-desktop">Region</label>
-                    <Input
-                      id="region-desktop"
-                      placeholder="Search region..."
-                      value={filters.region || ""}
-                      onChange={(e) => handleFilterChange("region", e.target.value || undefined)}
-                      className="h-8 text-xs rounded-lg"
-                    />
-                  </div>
-                </div>
+              <PopoverContent align="end" className="w-88 p-4 rounded-2xl shadow-xl border-border/60 bg-popover/95 backdrop-blur-md">
+                <FamilyMoreFiltersContent
+                  filters={filters}
+                  onFilterChange={handleFilterChange}
+                  onReset={() => {
+                    setFilters((prev) => ({
+                      ...prev,
+                      classification: undefined,
+                      housingStatus: undefined,
+                      subCity: undefined,
+                      familySizeRange: undefined,
+                      region: undefined,
+                      page: 1,
+                    }));
+                  }}
+                />
               </PopoverContent>
             </Popover>
           </div>
@@ -2458,25 +2572,18 @@ const Families2 = () => {
               {/* 3 primary bulk actions, thumb-sized, ≥8px apart */}
               <div className="grid grid-cols-3 gap-2">
                 <Button
-                  onClick={() => {
-                    if (selectedIds.size === 1) {
-                      const fam = families.find((f: Family) => selectedIds.has(f._id));
-                      if (fam) handleVerify(fam);
-                    } else if (selectedIds.size >= 2) {
-                      setBatchWizardOpen(true);
-                    }
-                  }}
+                  onClick={handleDockVerify}
                   className="h-12 flex-col gap-0.5 rounded-xl bg-success/10 text-success hover:bg-success/20 active:bg-success/25 text-[11px] font-semibold shadow-none border border-success/25"
                 >
                   <CheckCircle className="h-4 w-4" />
                   Verify
                 </Button>
                 <Button
-                  onClick={async () => {
+                  onClick={() => {
                     const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
-                    await batchRevertToPending(toRevert);
-                    setSelectedIds(new Set());
-                    setSelectionMode(false);
+                    if (toRevert.length > 0) {
+                      setPendingConfirmTarget(toRevert);
+                    }
                   }}
                   className="h-12 flex-col gap-0.5 rounded-xl bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 active:bg-amber-500/25 text-[11px] font-semibold shadow-none border border-amber-500/25"
                 >
@@ -2510,14 +2617,7 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  if (selectedIds.size === 1) {
-                    const fam = families.find((f: Family) => selectedIds.has(f._id));
-                    if (fam) handleVerify(fam);
-                  } else if (selectedIds.size >= 2) {
-                    setBatchWizardOpen(true);
-                  }
-                }}
+                onClick={handleDockVerify}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
               >
@@ -2526,11 +2626,11 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={async () => {
+                onClick={() => {
                   const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
-                  await batchRevertToPending(toRevert);
-                  setSelectedIds(new Set());
-                  setSelectionMode(false);
+                  if (toRevert.length > 0) {
+                    setPendingConfirmTarget(toRevert);
+                  }
                 }}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
@@ -2604,7 +2704,20 @@ const Families2 = () => {
           >
             <Heart className="w-3.5 h-3.5 mr-1.5 text-pink-500" /> Support
           </Button>
-          {displayContextFamily.registrationStatus !== "verified" ? (
+          {isFamilyIncomplete(displayContextFamily) ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                navigate(`/dashboard/families/${displayContextFamily._id}/edit`);
+                setContextMenuFamily(null);
+              }}
+              onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)}
+              className="relative z-10 h-8 text-xs text-destructive hover:bg-transparent rounded-full font-medium"
+            >
+              <AlertCircle className="w-3.5 h-3.5 mr-1.5 text-destructive" /> Edit Head
+            </Button>
+          ) : displayContextFamily.registrationStatus !== "verified" ? (
             <Button
               size="sm"
               variant="ghost"
@@ -2628,7 +2741,12 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => { revertToPending(displayContextFamily); setContextMenuFamily(null); }}
+                onClick={() => {
+                if (displayContextFamily) {
+                  setPendingConfirmTarget([displayContextFamily]);
+                }
+                setContextMenuFamily(null);
+              }}
                 onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)}
                 className="relative z-10 h-8 text-xs text-amber-500 hover:bg-transparent rounded-full font-medium"
               >
@@ -2734,6 +2852,7 @@ const Families2 = () => {
                   <SelectItem value="all" className="min-h-[44px] rounded-lg">All Statuses</SelectItem>
                   <SelectItem value="verified" className="min-h-[44px] rounded-lg">Verified</SelectItem>
                   <SelectItem value="pending" className="min-h-[44px] rounded-lg">Pending</SelectItem>
+                  <SelectItem value="incomplete" className="min-h-[44px] rounded-lg">Incomplete</SelectItem>
                   <SelectItem value="rejected" className="min-h-[44px] rounded-lg">Rejected</SelectItem>
                 </SelectContent>
               </Select>
@@ -2762,16 +2881,21 @@ const Families2 = () => {
               </Select>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground" htmlFor="region-mobile">
-                Region
-              </label>
-              <Input
-                id="region-mobile"
-                placeholder="Search region..."
-                value={filters.region || ""}
-                onChange={(e) => handleFilterChange("region", e.target.value || undefined)}
-                className="h-12 rounded-xl border-border bg-muted/30 px-3.5 text-sm"
+            <div className="pt-2 border-t border-border/40">
+              <FamilyMoreFiltersContent
+                filters={filters}
+                onFilterChange={handleFilterChange}
+                onReset={() => {
+                  setFilters((prev) => ({
+                    ...prev,
+                    classification: undefined,
+                    housingStatus: undefined,
+                    subCity: undefined,
+                    familySizeRange: undefined,
+                    region: undefined,
+                    page: 1,
+                  }));
+                }}
               />
             </div>
           </div>
@@ -2836,6 +2960,114 @@ const Families2 = () => {
           setSelectionMode(false);
         }}
       />
+
+      {/* ══ MARK AS PENDING CONFIRMATION MODAL ══ */}
+      <AlertDialog
+        open={Boolean(pendingConfirmTarget && pendingConfirmTarget.length > 0)}
+        onOpenChange={(open) => {
+          if (!open && !isRevertingPending) {
+            setPendingConfirmTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="w-[calc(100vw-2rem)] sm:max-w-md rounded-2xl sm:rounded-3xl border border-border/40 bg-background/95 backdrop-blur-xl p-5 sm:p-6 shadow-2xl">
+          <AlertDialogHeader className="space-y-3 text-left">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/25 text-amber-600 dark:text-amber-400 shadow-sm">
+                <Clock className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <AlertDialogTitle className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+                  {pendingConfirmTarget?.length === 1
+                    ? `Mark "${pendingConfirmTarget[0].familyName || "Family"}" as Pending?`
+                    : `Mark ${pendingConfirmTarget?.length || 0} Families as Pending?`}
+                </AlertDialogTitle>
+                <p className="text-xs text-muted-foreground/80 mt-0.5">
+                  Confirm registration status change
+                </p>
+              </div>
+            </div>
+
+            <AlertDialogDescription className="text-xs sm:text-sm text-muted-foreground leading-relaxed pt-1">
+              {pendingConfirmTarget?.length === 1 ? (
+                <>
+                  Are you sure you want to revert{" "}
+                  <strong className="text-foreground font-semibold">
+                    {pendingConfirmTarget[0].familyName}
+                  </strong>{" "}
+                  {pendingConfirmTarget[0].familyCode && (
+                    <span className="font-mono text-xs text-primary bg-primary/10 px-1.5 py-0.5 rounded-md ml-0.5">
+                      {pendingConfirmTarget[0].familyCode}
+                    </span>
+                  )}{" "}
+                  to <span className="text-amber-600 dark:text-amber-400 font-medium">Pending</span> status?
+                  All assigned classifications and member details will be preserved.
+                </>
+              ) : (
+                <>
+                  Are you sure you want to revert{" "}
+                  <strong className="text-foreground font-semibold">
+                    {pendingConfirmTarget?.length} selected families
+                  </strong>{" "}
+                  to <span className="text-amber-600 dark:text-amber-400 font-medium">Pending</span> status?
+                  All classifications and member information will remain preserved.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {/* Families list preview */}
+          {pendingConfirmTarget && pendingConfirmTarget.length > 0 && (
+            <div
+              data-lenis-prevent
+              className="mt-2 p-3 rounded-xl bg-muted/40 border border-border/30 max-h-36 overflow-y-auto overscroll-contain space-y-1.5"
+            >
+              {pendingConfirmTarget.slice(0, 5).map((fam) => (
+                <div key={fam._id} className="flex items-center justify-between text-xs">
+                  <span className="font-medium truncate max-w-[200px] text-foreground">
+                    {fam.familyName}
+                  </span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {fam.familyCode || `${fam.members?.length || 0} members`}
+                  </span>
+                </div>
+              ))}
+              {pendingConfirmTarget.length > 5 && (
+                <p className="text-[11px] text-muted-foreground/70 italic text-center pt-1">
+                  + {pendingConfirmTarget.length - 5} more families
+                </p>
+              )}
+            </div>
+          )}
+
+          <AlertDialogFooter className="mt-5 flex-row items-center justify-end gap-2.5 sm:space-x-0">
+            <AlertDialogCancel
+              disabled={isRevertingPending}
+              className="mt-0 h-10 px-4 rounded-xl text-xs sm:text-sm font-medium border-border/50 hover:bg-muted/60"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              onClick={handleConfirmPending}
+              disabled={isRevertingPending}
+              className="h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
+            >
+              {isRevertingPending ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                  Updating...
+                </>
+              ) : (
+                <>
+                  <Clock className="w-4 h-4 mr-1.5" />
+                  Mark as Pending
+                </>
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
     </div>
   );
