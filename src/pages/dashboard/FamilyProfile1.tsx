@@ -231,16 +231,11 @@ const MemberCard = ({
       className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/25 border border-border/20 rounded-2xl p-4 flex flex-col gap-3 hover:bg-background/45 hover:border-border/40 hover:scale-[1.02] active:scale-[0.97] transition-all duration-200 snap-start select-none"
     >
       {/* Avatar */}
-      <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted/30 flex items-center justify-center border border-border/20 relative">
+      <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted/30 flex items-center justify-center border border-border/20">
         {member.photoUrl ? (
           <img src={member.photoUrl} alt={member.fullName} className="w-full h-full object-cover" />
         ) : (
           <User className="w-6 h-6 text-muted-foreground/40" />
-        )}
-        {isHead && (
-          <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-xs" title="Household Head">
-            <CheckCircle className="w-2.5 h-2.5" />
-          </div>
         )}
       </div>
 
@@ -408,6 +403,7 @@ const FamilyProfile1 = () => {
 
   const contentRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const animatedIdRef = useRef<string | null>(null);
 
   // ── Data ──────────────────────────────────────────────────────────────────
 
@@ -423,6 +419,7 @@ const FamilyProfile1 = () => {
 
   useEffect(() => {
     if (!id) return;
+    animatedIdRef.current = null;
     fetchFamily();
     fetchSupportHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -585,16 +582,35 @@ const FamilyProfile1 = () => {
   // ── Animations ────────────────────────────────────────────────────────────
 
   useLayoutEffect(() => {
-    if (!loadingFamily && family) {
+    if (!loadingFamily && family && animatedIdRef.current !== family._id) {
+      animatedIdRef.current = family._id;
+
+      // Honor prefers-reduced-motion
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        return;
+      }
+
       const refs = [contentRef.current, sidebarRef.current].filter(Boolean);
-      refs.forEach(el => {
+      refs.forEach((el) => {
         if (!el) return;
         const items = el.querySelectorAll(".anim-in");
-        gsap.fromTo(
-          items,
-          { opacity: 0, y: 12 },
-          { opacity: 1, y: 0, duration: 0.5, stagger: 0.04, ease: "power2.out", overwrite: "auto" }
-        );
+        if (!items || items.length === 0) return;
+
+        // Synchronously set initial hidden state before browser paint to prevent FOUC
+        gsap.set(items, { opacity: 0, y: 12 });
+
+        // Smooth staggered reveal
+        gsap.to(items, {
+          opacity: 1,
+          y: 0,
+          duration: 0.38,
+          stagger: 0.025,
+          ease: "power2.out",
+          clearProps: "transform",
+        });
       });
     }
   }, [loadingFamily, family]);
