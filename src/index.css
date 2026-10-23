@@ -6,6 +6,11 @@
 
 @layer base {
   :root {
+    /* Emil Kowalski Animation Easing Tokens (/animate skill) */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
     /* Anti-Flashbang Warm Light Theme */
     /* Deepened slightly from 98% to 95% lightness, adding a cozy paper-like feel */
     --background: 40 25% 95%;
@@ -215,6 +220,89 @@ html.lenis, html.lenis body {
 @layer utilities {
   .content-visibility-auto { content-visibility: auto;}
 
+  /* ── Dashboard console utilities ──────────────────────────────────────
+     `.num`      every figure on a data surface. Tabular + slashed zero so
+                 columns align and counting animations never reflow.
+     `.scrollbar-none`  used by the KPI rail + segmented controls (it was
+                 referenced by the old dashboard but never actually defined).
+     `.scrollbar-thin`  slim inner scrollbar for the activity timeline.
+     ──────────────────────────────────────────────────────────────────── */
+  .num {
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-feature-settings: "tnum" 1, "zero" 1, "cv01" 1;
+  }
+
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.22) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: hsl(var(--muted-foreground) / 0.22);
+    border-radius: 9999px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.4);
+  }
+
+  /* Skeleton sheen — a travelling highlight reads as "loading" far better
+     than a pulsing opacity block, and it matches the panel radii. */
+  .skeleton-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .skeleton-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--foreground) / 0.055) 45%,
+      hsl(var(--foreground) / 0.075) 55%,
+      transparent 100%
+    );
+    animation: skeleton-sweep 1.5s ease-in-out infinite;
+  }
+
+  /* Panels/tiles start hidden only when GSAP will actually animate them, so
+     a reduced-motion or JS-disabled visit still renders fully painted. */
+  @media (prefers-reduced-motion: no-preference) {
+    .dash-masthead,
+    .stat-tile,
+    .dash-panel {
+      will-change: transform, opacity;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton-shimmer::after {
+      animation: none;
+    }
+  }
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@layer utilities {
   .gradient-hero {
     background: var(--gradient-hero);
   }
@@ -256,6 +344,29 @@ html.lenis, html.lenis body {
   .stagger-3 { animation-delay: 0.3s; }
   .stagger-4 { animation-delay: 0.4s; }
   .stagger-5 { animation-delay: 0.5s; }
+
+  /* Profile & Card Stagger Entrance (Emil Kowalski recipe: RECIPES.md #stagger) */
+  .anim-in {
+    opacity: 0;
+    transform: translateY(8px);
+    animation: profileStaggerIn 240ms var(--ease-out) forwards;
+    will-change: opacity, transform;
+  }
+}
+
+@keyframes profileStaggerIn {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 @keyframes bar-wipe {
@@ -295,3 +406,20 @@ html.lenis, html.lenis body {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-10px); }
 }
+
+/* Global Scroll Lock for Modals (Preserves scroll position without teleporting to top) */
+body.modal-scroll-lock,
+html.modal-scroll-lock,
+body.modal-scroll-lock main,
+html.modal-scroll-lock main,
+body.modal-scroll-lock #root,
+html.modal-scroll-lock #root {
+  overflow: hidden !important;
+  touch-action: none !important;
+}
+
+/* ==========================================================================
+   AWWWARDS SOTD ART DIRECTION: "FIELD TELEMETRY & EDITORIAL SCROLLYTELLING"
+   References: Inversa (Exo Ape) · Social Impact Capital · charity: water
+   ========================================================================== */
+
