@@ -359,6 +359,8 @@ export interface DashboardOverview {
   donors: {
     total: number;
     active?: number;
+    activeThisMonth?: number;
+    activeThisWeek?: number;
     newThisMonth?: number;
     retention?: number;
   };
@@ -452,10 +454,14 @@ export interface PaginationParams {
 
 export interface FamilyFilters extends PaginationParams {
   region?: string;
+  subCity?: string;
+  housingStatus?: string;
+  classification?: string;
+  familySizeRange?: "all" | "small" | "medium" | "large";
   urgencyLevel?: string;
   isVerified?: boolean;
   search?: string;
-    registrationStatus?: "verified" | "pending" | "rejected" | "incomplete";
+  registrationStatus?: "verified" | "pending" | "rejected" | "incomplete";
   registrationCompleted?: boolean;
 }
 
@@ -540,6 +546,12 @@ export interface HeroTickerAggregates {
 export interface HeroStats {
   counters: HeroStatsCounters;
   progress: HeroStatsProgress;
+  classifications?: {
+    orphan: number;
+    disabled_disease: number;
+    old_age: number;
+    single_mother: number;
+  };
   ticker: {
     donations: HeroTickerDonation[];
     support: HeroTickerSupport[];
