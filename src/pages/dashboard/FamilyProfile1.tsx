@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useLayoutEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { familyApi, supportHistoryApi } from "@/services/api.service";
 import RecordSupportModal from "./components/RecordSupportModal";
@@ -74,6 +74,7 @@ import { updateMemberInList, syncFamilyHeadWithMembers } from "@/utils/familyMem
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import gsap from "gsap";
 import { usePermission } from "@/components/PermissionGate";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -178,18 +179,13 @@ const StatChip = ({
   label,
   value,
   color,
-  delay = 0,
 }: {
   icon: typeof Users;
   label: string;
   value: string | number;
   color: string;
-  delay?: number;
 }) => (
-  <div
-    style={delay ? { animationDelay: `${delay}ms` } : undefined}
-    className="anim-in flex items-center gap-3 bg-background/25 border border-border/20 rounded-2xl px-4 py-3 shrink-0 hover:bg-background/40 transition-colors duration-200"
-  >
+  <div className="anim-in flex items-center gap-3 bg-background/25 border border-border/20 rounded-2xl px-4 py-3 shrink-0 hover:bg-background/40 transition-colors duration-200">
     <Icon className={cn("w-4 h-4 shrink-0", color)} />
     <div>
       <div className="text-lg font-bold leading-none tabular-nums">{value}</div>
@@ -205,13 +201,11 @@ const MemberCard = ({
   t,
   onClick,
   isHead = false,
-  delay = 0,
 }: {
   member: Beneficiary;
   t: (key: string) => string;
   onClick: () => void;
   isHead?: boolean;
-  delay?: number;
 }) => {
   const age = member.ageGroup;
   const ageCfg = age === "child"
@@ -228,7 +222,6 @@ const MemberCard = ({
       onClick={onClick}
       role="button"
       tabIndex={0}
-      style={delay ? { animationDelay: `${delay}ms` } : undefined}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -410,6 +403,8 @@ const FamilyProfile1 = () => {
 
   const contentRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const animatedIdRef = useRef<string | null>(null);
 
   // ── Data ──────────────────────────────────────────────────────────────────
 
@@ -425,6 +420,7 @@ const FamilyProfile1 = () => {
 
   useEffect(() => {
     if (!id) return;
+    animatedIdRef.current = null;
     fetchFamily();
     fetchSupportHistory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -584,6 +580,39 @@ const FamilyProfile1 = () => {
 
   const effectiveClassifications = getEffectiveClassification();
 
+  // ── Animations ────────────────────────────────────────────────────────────
+
+  useLayoutEffect(() => {
+    if (!loadingFamily && family && animatedIdRef.current !== family._id) {
+      animatedIdRef.current = family._id;
+
+      if (!layoutRef.current) return;
+
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        gsap.set(layoutRef.current, { visibility: "visible" });
+        return;
+      }
+
+      const items = layoutRef.current.querySelectorAll(".anim-in");
+      if (items.length > 0) {
+        gsap.set(items, { opacity: 0, y: 12 });
+        gsap.set(layoutRef.current, { visibility: "visible" });
+        gsap.to(items, {
+          opacity: 1,
+          y: 0,
+          duration: 0.5,
+          stagger: 0.04,
+          ease: "power2.out",
+        });
+      } else {
+        gsap.set(layoutRef.current, { visibility: "visible" });
+      }
+    }
+  }, [loadingFamily, family]);
+
   // ── Loading ───────────────────────────────────────────────────────────────
 
   if (loadingFamily) return <ProfileSkeleton />;
@@ -680,7 +709,11 @@ const FamilyProfile1 = () => {
       </div>
 
       {/* ── Main layout ───────────────────────────────────────────────────── */}
-      <div className="relative z-10 flex flex-1 overflow-hidden">
+      <div
+        ref={layoutRef}
+        className="relative z-10 flex flex-1 overflow-hidden"
+        style={{ visibility: animatedIdRef.current === family._id ? "visible" : "hidden" }}
+      >
 
         {/* ═══════════════════════════════════════════════════════════════════
             DESKTOP SIDEBAR — sticky identity card
@@ -902,16 +935,16 @@ const FamilyProfile1 = () => {
 
           {/* ── Stats chips ──────────────────────────────────────────────── */}
           <div className="flex flex-wrap gap-2.5 mb-2">
-            <StatChip icon={Users}       label="Members"   value={members.length}         color="text-[#F59E0B]" delay={0} />
-            <StatChip icon={Baby}        label="Children"  value={ageDistribution.children + ageDistribution.teens} color="text-[#6366F1]" delay={30} />
+            <StatChip icon={Users}       label="Members"   value={members.length}         color="text-[#F59E0B]" />
+            <StatChip icon={Baby}        label="Children"  value={ageDistribution.children + ageDistribution.teens} color="text-[#6366F1]" />
             {orphanCount > 0 && (
-              <StatChip icon={Heart}     label="Orphans"   value={orphanCount}             color="text-[#F43F5E]" delay={60} />
+              <StatChip icon={Heart}     label="Orphans"   value={orphanCount}             color="text-[#F43F5E]" />
             )}
             {family.urgencyLevel && (
-              <StatChip icon={AlertCircle} label="Urgency" value={(URGENCY_CFG[family.urgencyLevel] || URGENCY_CFG.low).label} color={(URGENCY_CFG[family.urgencyLevel] || URGENCY_CFG.low).cls.split(" ")[0]} delay={90} />
+              <StatChip icon={AlertCircle} label="Urgency" value={(URGENCY_CFG[family.urgencyLevel] || URGENCY_CFG.low).label} color={(URGENCY_CFG[family.urgencyLevel] || URGENCY_CFG.low).cls.split(" ")[0]} />
             )}
-            <StatChip icon={Clock}       label="Aid Records" value={supportHistory.length} color="text-emerald-500" delay={120} />
-            <StatChip icon={FileText}    label="Documents"   value={documents.length}      color="text-blue-500" delay={150} />
+            <StatChip icon={Clock}       label="Aid Records" value={supportHistory.length} color="text-emerald-500" />
+            <StatChip icon={FileText}    label="Documents"   value={documents.length}      color="text-blue-500" />
           </div>
 
           {/* ── Mobile contact ───────────────────────────────────────────── */}
@@ -964,7 +997,6 @@ const FamilyProfile1 = () => {
                     member={member}
                     t={t}
                     isHead={isMemberHead}
-                    delay={Math.min(index * 40, 240)}
                     onClick={() => {
                       setSelectedMember({ ...member, _index: index } as any);
                       setIsMemberModalOpen(true);
@@ -975,7 +1007,6 @@ const FamilyProfile1 = () => {
               {/* Add member ghost card */}
               <div
                 onClick={goToEditMembers}
-                style={{ animationDelay: `${Math.min(members.length * 40, 280)}ms` }}
                 className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/15 border border-dashed border-border/30 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 hover:bg-background/30 hover:border-border/50 transition-all duration-200 snap-start min-h-[140px]"
               >
                 <div className="w-10 h-10 rounded-xl bg-muted/20 flex items-center justify-center group-hover:bg-muted/35 transition-colors">
