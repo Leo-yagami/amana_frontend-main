@@ -17,6 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import {
   Plus,
   Trash2,
+  Edit2,
   User,
   Save,
   Loader2,
@@ -164,6 +165,7 @@ export default function ComprehensiveFamilyEditForm({
   };
 
   const [currentMember, setCurrentMember] = useState<MemberFormData>(initialCurrentMember);
+  const [editingMemberTempId, setEditingMemberTempId] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [memberErrors, setMemberErrors] = useState<Record<string, string>>({});
@@ -359,6 +361,28 @@ export default function ComprehensiveFamilyEditForm({
     setMemberErrors((prev) => ({ ...prev, ageGroup: "" }));
   };
 
+  const startEditingMember = (member: MemberFormData) => {
+    setEditingMemberTempId(member.tempId);
+    setCurrentMember({ ...member });
+    if (
+      member.educationStatus ||
+      member.healthStatus ||
+      member.occupation ||
+      member.monthlyIncome
+    ) {
+      setIsMemberDetailsOpen(true);
+    }
+    setMemberErrors({});
+    haptics.light();
+  };
+
+  const cancelEditingMember = () => {
+    setEditingMemberTempId(null);
+    setCurrentMember(initialCurrentMember);
+    setIsMemberDetailsOpen(false);
+    setMemberErrors({});
+  };
+
   const addMember = () => {
     const errors: Record<string, string> = {};
     if (!currentMember.fullName.trim()) {
@@ -371,6 +395,26 @@ export default function ComprehensiveFamilyEditForm({
     if (Object.keys(errors).length > 0) {
       setMemberErrors(errors);
       haptics.error();
+      return;
+    }
+
+    if (editingMemberTempId) {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.tempId === editingMemberTempId
+            ? { ...currentMember, fullName: currentMember.fullName.trim() }
+            : m
+        )
+      );
+      setEditingMemberTempId(null);
+      setCurrentMember(initialCurrentMember);
+      setIsMemberDetailsOpen(false);
+      setMemberErrors({});
+      haptics.success();
+      toast({
+        title: t("common.success"),
+        description: t("familyForm.memberUpdated") || "Member updated successfully",
+      });
       return;
     }
 
@@ -404,6 +448,9 @@ export default function ComprehensiveFamilyEditForm({
   };
 
   const removeMember = (tempId: string) => {
+    if (editingMemberTempId === tempId) {
+      cancelEditingMember();
+    }
     setMembers((prev) => {
       const filtered = prev.filter((m) => m.tempId !== tempId);
       const adults = filtered.filter((m) => m.ageGroup === "adult");
@@ -954,12 +1001,43 @@ export default function ComprehensiveFamilyEditForm({
             ) : undefined
           }
         >
-          {/* Add member intake card */}
-          <div className="p-4 sm:p-5 rounded-xl border bg-muted/20 dark:bg-muted/10 space-y-4">
-            <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Plus className="h-4 w-4 text-primary" />
-              Add Member
-            </h4>
+          {/* Add / Edit member intake card */}
+          <div
+            className={cn(
+              "p-4 sm:p-5 rounded-xl border space-y-4 transition-colors duration-200",
+              editingMemberTempId
+                ? "bg-primary/5 border-primary/30 ring-1 ring-primary/20"
+                : "bg-muted/20 dark:bg-muted/10"
+            )}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                {editingMemberTempId ? (
+                  <>
+                    <Edit2 className="h-4 w-4 text-primary" />
+                    <span>
+                      Editing: <span className="text-primary font-bold">{currentMember.fullName || "Member"}</span>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 text-primary" />
+                    <span>Add Member</span>
+                  </>
+                )}
+              </h4>
+              {editingMemberTempId && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={cancelEditingMember}
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground active:scale-[0.97] transition-transform duration-150"
+                >
+                  Cancel Edit
+                </Button>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {/* Full Name */}
@@ -1280,17 +1358,39 @@ export default function ComprehensiveFamilyEditForm({
               </CollapsibleContent>
             </Collapsible>
 
-            {/* Add member button */}
-            <Button
-              type="button"
-              onClick={addMember}
-              disabled={loading}
-              className="w-full sm:w-auto"
-              variant="secondary"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              {t("familyForm.addToFamily")}
-            </Button>
+            {/* Add / Update member button */}
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                onClick={addMember}
+                disabled={loading}
+                className="w-full sm:w-auto active:scale-[0.97] transition-transform duration-150"
+                variant={editingMemberTempId ? "default" : "secondary"}
+              >
+                {editingMemberTempId ? (
+                  <>
+                    <Save className="h-4 w-4 mr-2" />
+                    {t("familyForm.updateMember") || "Update Member"}
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("familyForm.addToFamily")}
+                  </>
+                )}
+              </Button>
+              {editingMemberTempId && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={cancelEditingMember}
+                  disabled={loading}
+                  className="active:scale-[0.97] transition-transform duration-150 text-muted-foreground"
+                >
+                  {t("common.cancel") || "Cancel"}
+                </Button>
+              )}
+            </div>
           </div>
 
           {/* Members list & head selector */}
@@ -1349,7 +1449,12 @@ export default function ComprehensiveFamilyEditForm({
                   {members.map((m) => (
                     <div
                       key={m.tempId}
-                      className="flex items-center justify-between p-3 sm:p-4 hover:bg-muted/30 transition-colors"
+                      className={cn(
+                        "flex items-center justify-between p-3 sm:p-4 transition-colors",
+                        editingMemberTempId === m.tempId
+                          ? "bg-primary/10 border-l-4 border-primary"
+                          : "hover:bg-muted/30"
+                      )}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {m.photoUrl ? (
@@ -1387,17 +1492,33 @@ export default function ComprehensiveFamilyEditForm({
                         </div>
                       </div>
 
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removeMember(m.tempId)}
-                        disabled={loading}
-                        className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full"
-                        aria-label={`Remove ${m.fullName}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => startEditingMember(m)}
+                          disabled={loading}
+                          className={cn(
+                            "h-8 w-8 rounded-full text-muted-foreground hover:text-foreground active:scale-[0.97] transition-transform duration-150",
+                            editingMemberTempId === m.tempId && "text-primary bg-primary/15"
+                          )}
+                          aria-label={`Edit ${m.fullName}`}
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeMember(m.tempId)}
+                          disabled={loading}
+                          className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full active:scale-[0.97] transition-transform duration-150"
+                          aria-label={`Remove ${m.fullName}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
