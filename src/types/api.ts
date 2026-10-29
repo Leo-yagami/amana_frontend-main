@@ -51,6 +51,35 @@ export interface AuthResponse {
   user: User;
 }
 
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface VerifyOtpPayload {
+  email: string;
+  otp: string;
+}
+
+export interface ResetPasswordPayload {
+  email: string;
+  otp: string;
+  newPassword: string;
+}
+
+export interface SendSignupOtpPayload {
+  email: string;
+  fullName: string;
+  phoneNumber?: string;
+}
+
+export interface VerifySignupAndRegisterPayload {
+  email: string;
+  password: string;
+  fullName: string;
+  phoneNumber?: string;
+  otp: string;
+}
+
 // Family types
 export interface FamilyDocument {
   title: string;
@@ -564,6 +593,9 @@ export interface AdminUser extends User {
   lastLoginAt?: string;
   createdAt: string;
   updatedAt: string;
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deletedBy?: string;
 }
 
 export interface AuditLogEntry {
