@@ -322,6 +322,8 @@ import type {
   DashboardAnalyticsResponse,
   AdminUser,
   AuditLogEntry,
+  ContactDispatchPayload,
+  ContactDispatchResponse,
 } from '@/types/api';
 
 // Auth API
@@ -807,4 +809,10 @@ export const heroApi = {
   getStats: () => api.get<HeroStats>('/hero-stats'),
   getPublicEvents: (params?: { limit?: number }) =>
     api.get<{ success: boolean; data: Event[] }>('/public/events', { params }),
+};
+
+// Contact API — public endpoint for visitor inquiry dispatch
+export const contactApi = {
+  sendDispatch: (data: ContactDispatchPayload) =>
+    api.post<ContactDispatchResponse>('/contact', data),
 };

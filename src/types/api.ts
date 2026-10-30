@@ -286,6 +286,10 @@ export interface Donation {
   createdAt: string;
   updatedAt: string;
 
+  isDeleted?: boolean;
+  deletedAt?: string;
+  userSoftDeleted?: boolean;
+
   donor?: Donor;
   event?: Event;
   family?: Family;
@@ -535,6 +539,15 @@ export interface DonationFilters extends PaginationParams {
   search?: string;
   classification?: string;
   familyClassification?: string;
+  paymentMethod?: string;
+  minAmount?: number;
+  maxAmount?: number;
+  amountPreset?: string;
+  allocationTarget?: string;
+  verificationStatus?: string;
+  hasReceipt?: boolean;
+  deletedFilter?: "active_only" | "include_deleted" | "deleted_only";
+  includeDeleted?: boolean;
 }
 
 // Hero stats — drives the "AMANA / OS" panel + ticker on the landing hero.
@@ -619,4 +632,21 @@ export interface AuditLogEntry {
   userAgent?: string;
   createdAt: string;
 }
+
+// Contact form dispatch types
+export interface ContactDispatchPayload {
+  name: string;
+  email: string;
+  phone: string;
+  subcity: string;
+  subject: string;
+  message: string;
+}
+
+export interface ContactDispatchResponse {
+  success: boolean;
+  referenceCode: string;
+  message: string;
+}
+
 
