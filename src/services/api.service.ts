@@ -324,6 +324,7 @@ import type {
   AuditLogEntry,
   ContactDispatchPayload,
   ContactDispatchResponse,
+  DonorThankYouResponse,
 } from '@/types/api';
 
 // Auth API
@@ -457,6 +458,13 @@ export const authApi = {
       throw err;
     }
   },
+
+  // Retrieve OTP code securely from a single-use token for the dedicated display page
+  revealOtp: async (token: string) => {
+    return await api.get<{ otp: string; type: string; expiresInSeconds: number; email: string }>(
+      `/auth/reveal-otp/${encodeURIComponent(token)}`
+    );
+  },
 };
 
 // Family API
@@ -554,6 +562,9 @@ export const donorApi = {
   
   delete: (id: string) =>
     api.delete(`/donors/${id}`),
+
+  sendThankYou: (id: string) =>
+    api.post<DonorThankYouResponse>(`/donors/${id}/thank`),
 };
 
 // Event API

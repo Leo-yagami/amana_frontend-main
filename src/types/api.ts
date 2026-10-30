@@ -649,4 +649,13 @@ export interface ContactDispatchResponse {
   message: string;
 }
 
+// Donor thank-you dispatch types
+export interface DonorThankYouResponse {
+  success: boolean;
+  message: string;
+  recipient: string;
+  thankedAt: string;
+}
+
+
 
