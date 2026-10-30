@@ -449,9 +449,15 @@ export default function Contact() {
                     </p>
                   </div>
 
-                  <div className="p-4 rounded-2xl bg-secondary/40 border border-border/70 max-w-md mx-auto text-xs font-mono text-muted-foreground flex items-center justify-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                    <span>Reference: {referenceCode || "DISP-PENDING"} · Verified Channel</span>
+                  <div className="p-4 rounded-2xl bg-secondary/40 border border-border/70 max-w-md mx-auto text-xs font-mono text-muted-foreground flex items-center justify-center gap-2 text-center">
+                    <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>
+                      Reference:{" "}
+                      <span className="whitespace-nowrap font-bold text-foreground inline-block">
+                        {referenceCode || "DISP-PENDING"}
+                      </span>{" "}
+                      · Verified Channel
+                    </span>
                   </div>
 
                   <button

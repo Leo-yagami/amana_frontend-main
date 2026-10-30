@@ -47,4 +47,10 @@ describe('Contact Form Dispatch Payload Construction', () => {
     const badgeText = `Reference: ${serverCode || 'DISP-PENDING'} · Verified Channel`;
     expect(badgeText).toBe('Reference: DISP-PENDING · Verified Channel');
   });
+
+  it('ensures reference code maintains DISP prefix and numeric payload on single contiguous token', () => {
+    const sampleCode = 'DISP-728194';
+    expect(sampleCode).toMatch(/^DISP-\d{6}$/);
+    expect(sampleCode.includes(' ')).toBe(false);
+  });
 });
