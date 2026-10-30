@@ -87,7 +87,8 @@ const OPS_CSS = `
 .dark .ops::before{ filter:invert(1); opacity:.05; }
 
 .ops :focus-visible{ outline:2px solid hsl(var(--primary)); outline-offset:3px; border-radius:3px; }
-.ops a{ color:inherit; text-decoration:none; }
+.ops a:not(.ops-fig){ color:inherit; }
+.ops a{ text-decoration:none; }
 
 /* type */
 .ops-greet{ font:500 15px/1.3 var(--sans); }
@@ -111,10 +112,10 @@ const OPS_CSS = `
   text-decoration:underline;
   text-decoration-thickness:1px;
   text-underline-offset:.14em;
-  text-decoration-color:hsl(var(--foreground) / .4);
+  text-decoration-color:currentColor;
   transition:text-decoration-color .3s var(--ease), text-decoration-thickness .3s var(--ease);
 }
-.ops-fig:hover{ text-decoration-color:var(--ink); text-decoration-thickness:2px; }
+.ops-fig:hover{ text-decoration-thickness:2px; }
 .ops .ops-fig-rubric{ text-decoration-color:var(--rubric); text-decoration-thickness:2px; }
 
 .ops-h2{
@@ -197,12 +198,12 @@ const OPS_CSS = `
 .ops-list > li + li{
   background:linear-gradient(90deg,var(--seam) 50%,transparent 0) 0 0/12px 1px repeat-x;
 }
-.ops-row{ position:relative; display:flex; align-items:flex-start; gap:1rem; padding:1.25rem 0; }
-.ops-stretch::after{ content:""; position:absolute; inset:0; }
+.ops-row{ position:relative; isolation:isolate; display:flex; align-items:flex-start; gap:1rem; padding:1.25rem 0; }
+.ops-stretch::after{ content:""; position:absolute; inset:0; pointer-events:none; z-index:0; }
 .ops-stretch:focus-visible{ outline:none; }
-.ops-stretch:focus-visible::after{ outline:2px solid hsl(var(--primary)); outline-offset:2px; border-radius:10px; }
+.ops-stretch:focus-visible::after{ outline:2px solid hsl(var(--primary)); outline-offset:2px; border-radius:10px; pointer-events:none; }
 .ops-row:hover .ops-name{ text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:.2em; }
-.ops-above{ position:relative; z-index:1; }
+.ops-above{ position:relative; z-index:2; pointer-events:all; }
 
 .ops-rank{
   width:2rem; flex:none;
@@ -680,7 +681,7 @@ function DonorRow({
             <button
               type="button"
               className="ops-text ops-above ops-thanks hover:text-emerald-500 active:scale-[0.97] transition-all duration-150 cursor-pointer focus-visible:ring-2 focus-visible:ring-emerald-500/30 focus-visible:outline-none"
-              onClick={() => onThank?.(donor)}
+              onClick={(e) => { e.stopPropagation(); onThank?.(donor); }}
               aria-label={`Send official thank-you email to ${name}`}
             >
               Send thanks
@@ -767,7 +768,7 @@ const Dashboard3 = () => {
 
   const handleThankDonor = useCallback(
     async (donor: TopDonor) => {
-      const donorId = donor._id || donor.id;
+      const donorId = String(donor._id || donor.id || "");
       if (!donorId || thankedDonorIds.has(donorId) || thankingDonorIds.has(donorId)) return;
 
       haptics.selection();
@@ -777,7 +778,9 @@ const Dashboard3 = () => {
         const res = await donorApi.sendThankYou(donorId);
         setThankedDonorIds((prev) => new Set(prev).add(donorId));
         haptics.success();
-        toast.success(`Thank-you note delivered to ${donor.name} (${res.data.recipient})`);
+        toast.success(`Thank-you sent to ${donor.name}!`, {
+          description: `Delivered to ${res.data.recipient}`,
+        });
       } catch (err: any) {
         haptics.error();
         const status = err?.response?.status;
@@ -793,8 +796,11 @@ const Dashboard3 = () => {
               },
             },
           });
+        } else if (status === 401) {
+          toast.error("Session expired — please log in again.");
         } else {
-          const errorMsg = data?.error || data?.message || "Failed to deliver thank-you email. Please check network.";
+          const errorMsg =
+            data?.error || data?.message || err?.message || "Failed to send thank-you. Check your network.";
           toast.error(errorMsg);
         }
       } finally {
@@ -1080,7 +1086,7 @@ const Dashboard3 = () => {
 
   const donorRows = (list: TopDonor[], lead: number) =>
     list.map((donor: TopDonor, i: number) => {
-      const donorId = donor._id || donor.id || String(i);
+      const donorId = String(donor._id || donor.id || i);
       return (
         <DonorRow
           key={donorId}
