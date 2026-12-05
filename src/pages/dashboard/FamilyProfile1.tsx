@@ -124,6 +124,12 @@ const isImageUrl = (url?: string) => {
     /\.(jpe?g|png|webp|gif|svg|avif|bmp)(\?.*)?$/i.test(url)
   );
 };
+const getFileExt = (url: string, mime?: string) => {
+  const match = url.split("?")[0].match(/\.([a-z0-9]+)$/i);
+  if (match) return match[1];
+  if (mime) return mime.split("/")[1]?.split("+")[0] || "";
+  return "";
+};
 
 // ─── Skeleton loader ─────────────────────────────────────────────────────────
 
@@ -404,6 +410,35 @@ const FamilyProfile1 = () => {
   const [previewDoc, setPreviewDoc] = useState<FamilyDocument | null>(null);
   const [docToDelete, setDocToDelete] = useState<FamilyDocument | null>(null);
   const [deletingDoc, setDeletingDoc] = useState(false);
+  const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
+
+  const handleDownloadDocument = async (doc: FamilyDocument) => {
+    const url = resolveDocUrl(doc.url);
+    if (!url || downloadingUrl) return;
+    setDownloadingUrl(doc.url);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const ext = getFileExt(url, blob.type);
+      const base = (doc.title || "document").replace(/[\\/:*?"<>|]+/g, "_").trim();
+      const filename = ext && !base.toLowerCase().endsWith(`.${ext.toLowerCase()}`) ? `${base}.${ext}` : base;
+
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+      console.error("Download failed, falling back to new tab", err);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingUrl(null);
+    }
+  };
 
   const documents: FamilyDocument[] = useMemo(() => family?.documents || [], [family?.documents]);
 
@@ -1463,14 +1498,27 @@ const FamilyProfile1 = () => {
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>{t("familyProfile.openInNewTab")}</span>
                         </a>
-                        <a
+                        {/* <a
                           href={fullUrl}
                           download
                           className="form-btn-ghost h-8 sm:h-7 px-2 rounded-lg flex items-center gap-1 touch-manipulation"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{t("familyProfile.downloadDocument")}</span>
-                        </a>
+                        </a> */}
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadDocument(doc)}
+                          disabled={downloadingUrl === doc.url}
+                          className="form-btn-ghost h-8 sm:h-7 px-2 rounded-lg flex items-center gap-1 touch-manipulation disabled:opacity-60"
+                        >
+                          {downloadingUrl === doc.url ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>{t("familyProfile.downloadDocument")}</span>
+                        </button>
                       </div>
 
                       {canEditRecord(family.createdBy) && (
@@ -1745,14 +1793,27 @@ const FamilyProfile1 = () => {
                   <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{t("familyProfile.openInNewTab")}</span>
                 </a>
-                <a
+                {/* <a
                   href={resolveDocUrl(previewDoc.url)}
                   download
                   className="form-btn-cancel flex-1 sm:flex-none text-xs flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg touch-manipulation"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{t("familyProfile.downloadDocument")}</span>
-                </a>
+                </a> */}
+                <button
+                  type="button"
+                  onClick={() => handleDownloadDocument(previewDoc)}
+                  disabled={downloadingUrl === previewDoc.url}
+                  className="form-btn-cancel flex-1 sm:flex-none text-xs flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg touch-manipulation disabled:opacity-60"
+                >
+                  {downloadingUrl === previewDoc.url ? (
+                    <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">{t("familyProfile.downloadDocument")}</span>
+                </button>
               </div>
             )}
           </DialogHeader>
