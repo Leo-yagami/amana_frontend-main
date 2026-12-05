@@ -14,6 +14,7 @@ export default {
     },
     extend: {
       screens: {
+        "xs": "480px",
         "xxl": "1260px",
       },
       fontFamily: {
@@ -98,10 +99,21 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        "caret-blink": {
+          "0%,70%,100%": { opacity: "1" },
+          "20%,50%": { opacity: "0" },
+        },
+        "shake": {
+          "0%, 100%": { transform: "translateX(0)" },
+          "20%, 60%": { transform: "translateX(-6px)" },
+          "40%, 80%": { transform: "translateX(6px)" },
+        },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "caret-blink": "caret-blink 1.25s ease-out infinite",
+        "shake": "shake 0.35s cubic-bezier(0.36, 0.07, 0.19, 0.97) both",
       },
     },
   },

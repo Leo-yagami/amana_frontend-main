@@ -1,8 +1,21 @@
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  User,
+  Phone,
+  FileText,
+  Building2,
+  ArrowLeft,
+  RotateCcw,
+  Loader2,
+  Save,
+  Check,
+} from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -11,21 +24,62 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { donorApi } from "@/services/api.service";
 import ImageUpload from "@/components/ImageUpload";
-import { Loader2, ArrowLeft, Save } from "lucide-react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
+
+// Shared UX Infrastructure
+import { useFormDraft } from "@/hooks/use-form-draft";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useNetworkStatus } from "@/hooks/use-network-status";
+import { useHaptics } from "@/hooks/use-haptics";
+import {
+  formatEthiopianPhoneNumber,
+  isValidEthiopianPhone,
+  handlePhoneChangeWithCursor,
+} from "@/lib/phone-utils";
+import {
+  scrollToFirstError,
+  autoFocusFirstFieldOnDesktop,
+} from "@/lib/form-accessibility";
+import { AccessibleFormField } from "@/components/form/AccessibleFormField";
+import { FormSection } from "@/components/form/FormSection";
+import { FormActionsBar } from "@/components/form/FormActionsBar";
+import { OfflineBanner } from "@/components/form/OfflineBanner";
+import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { formatDraftTime } from "@/utils/draftTimeFormat";
 
 const NS = "dashboard.donorForm";
+
+interface DonorFormData {
+  name: string;
+  email: string;
+  phone: string;
+  donorType: string;
+  establishmentDate: string;
+  primaryAid:
+    | ""
+    | "emergency_relief"
+    | "child_welfare"
+    | "medical_aid"
+    | "food_distribution"
+    | "education_fund"
+    | "wash_programs"
+    | "other";
+  logo: string;
+  notes: string;
+}
+
+const initialFormData: DonorFormData = {
+  name: "",
+  email: "",
+  phone: "",
+  donorType: "Individual",
+  establishmentDate: "",
+  primaryAid: "",
+  logo: "",
+  notes: "",
+};
 
 const DonorForm = () => {
   const { id } = useParams();
@@ -33,65 +87,24 @@ const DonorForm = () => {
   const { t } = useTranslation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    donorType: "Individual",
-    establishmentDate: "",
-    primaryAid: "" as
-      | ""
-      | "emergency_relief"
-      | "child_welfare"
-      | "medical_aid"
-      | "food_distribution"
-      | "education_fund"
-      | "wash_programs"
-      | "other",
-    logo: "",
-    // address: "",
-    // country: "",
-    // city: "",
-    notes: "",
-  });
-  const [errors, setErrors] = useState({
-    name: "",
-    email: "",
-    phone: "",
-  });
-  const phoneRef = useRef<HTMLInputElement>(null);
-  const initialDataRef = useRef<typeof formData | null>(null);
+  const haptics = useHaptics();
+  const { isOnline, wasOffline } = useNetworkStatus();
 
+  const formRef = useRef<HTMLFormElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const initialDataRef = useRef<DonorFormData | null>(null);
+
+  const [loading, setLoading] = useState(false);
   const isEditMode = !!id;
 
-  const formatPhoneNumber = (value: string): string => {
-    const cleaned = value.replace(/[^\d+]/g, '');
-
-    if (cleaned.startsWith('+')) {
-      if (cleaned.startsWith('+251')) {
-        const digits = cleaned.replace(/\D/g, '');
-        if (digits.length <= 3) return cleaned;
-        const after = digits.slice(3);
-        if (after.length <= 2) return `+251 ${after}`;
-        if (after.length <= 5) return `+251 ${after.slice(0, 2)} ${after.slice(2)}`;
-        return `+251 ${after.slice(0, 2)} ${after.slice(2, 5)} ${after.slice(5, 9)}`;
-      }
-      const digits = cleaned.replace(/\D/g, '');
-      if (digits.length <= 4) return cleaned;
-      if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
-      return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 11)}`;
-    }
-
-    const digits = cleaned.replace(/\D/g, '');
-    if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
-    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 10)}`;
-  };
+  const [formData, setFormData] = useState<DonorFormData>(initialFormData);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   // Fetch donor data if editing
   const { data: donorData, isLoading: isLoadingDonor } = useQuery({
-    queryKey: ['donor', id],
+    queryKey: ["donor", id],
     queryFn: async () => {
       if (!id) return null;
       const response = await donorApi.getById(id);
@@ -102,19 +115,16 @@ const DonorForm = () => {
 
   useEffect(() => {
     if (donorData) {
-      const loaded = {
+      const loaded: DonorFormData = {
         name: donorData.name || "",
         email: donorData.email || "",
-        phone: formatPhoneNumber(donorData.phone || ""),
+        phone: formatEthiopianPhoneNumber(donorData.phone || ""),
         donorType: donorData.donorType || "Individual",
         establishmentDate: donorData.establishmentDate
           ? new Date(donorData.establishmentDate).toISOString().slice(0, 10)
           : "",
-        primaryAid: (donorData.primaryAid || "") as typeof formData.primaryAid,
+        primaryAid: (donorData.primaryAid || "") as DonorFormData["primaryAid"],
         logo: donorData.avatar || "",
-        // address: donorData.address || "",
-        // country: donorData.country || "",
-        // city: donorData.city || "",
         notes: donorData.notes || "",
       };
       setFormData(loaded);
@@ -122,96 +132,191 @@ const DonorForm = () => {
     }
   }, [donorData]);
 
-  const validateForm = () => {
-    let valid = true;
-  
-    const newErrors = {
-      name: "",
-      email: "",
-      phone: "",
-    };
-  
-    // Name required
-    if (!formData.name.trim()) {
-      newErrors.name = t(`${NS}.nameRequired`);
-      valid = false;
-    }
-  
-    // Email format (optional, but must be valid if filled)
-    if (formData.email.trim()) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(formData.email.trim())) {
-        newErrors.email = t(`${NS}.emailInvalid`);
-        valid = false;
-      }
-    }
-  
-    // Ethiopian phone validation (optional, but must match if filled)
-    if (formData.phone.trim()) {
-      const phoneRegex = /^(?:\+251[79]\d{8}|0[79]\d{8})$/;
-      const cleanPhone = formData.phone.replace(/\s+/g, '');
+  // Autofocus first input on desktop
+  useEffect(() => {
+    autoFocusFirstFieldOnDesktop(formRef.current);
+  }, []);
 
-      if (!phoneRegex.test(cleanPhone)) {
-        newErrors.phone = t(`${NS}.phoneInvalid`);
-        valid = false;
+  const isDirty =
+    !isEditMode &&
+    Boolean(
+      formData.name.trim() ||
+      formData.email.trim() ||
+      formData.phone.trim() ||
+      (formData.donorType && formData.donorType !== "Individual") ||
+      formData.establishmentDate ||
+      formData.primaryAid ||
+      formData.logo ||
+      formData.notes.trim()
+    );
+
+  // Draft autosave with restore banner (create mode only)
+  const {
+    hasDraft,
+    showRestoreBanner,
+    draftTimestamp,
+    restoreDraft,
+    dismissRestoreBanner,
+    clearDraft,
+    saveDraftNow,
+    isSaving: isDraftSaving,
+  } = useFormDraft<DonorFormData>({
+    key: "donor_form_create",
+    data: formData,
+    isDirty,
+    enabled: !isEditMode,
+    onRestore: (saved) => {
+      setFormData(saved);
+      toast({
+        title: "Draft restored",
+        description: "Your previous unsaved form session has been restored.",
+      });
+    },
+  });
+
+  // Unsaved changes confirmation dialog
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      clearDraft();
+      navigate("/dashboard/donors");
+    },
+  });
+
+  const handleBlur = (field: string) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  };
+
+  const getFieldError = (field: "name" | "email" | "phone"): string | null => {
+    if (serverErrors[field]) return serverErrors[field];
+    const isFieldTouched = touched[field] || submitAttempted;
+    if (!isFieldTouched) return null;
+
+    if (field === "name") {
+      if (!formData.name.trim()) {
+        return t(`${NS}.nameRequired`) || "Donor name is required";
+      }
+      if (formData.name.trim().length < 2) {
+        return "Donor name must be at least 2 characters";
       }
     }
-  
-    setErrors(newErrors);
-    return valid;
+
+    if (field === "email") {
+      const isIndividual = formData.donorType === "Individual";
+      if (isIndividual && !formData.email.trim()) {
+        return t(`${NS}.emailRequired`) || "Email is required for individual donors";
+      }
+      if (formData.email.trim()) {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(formData.email.trim())) {
+          return t(`${NS}.emailInvalid`) || "Please enter a valid email address";
+        }
+      }
+    }
+
+    if (field === "phone") {
+      const isIndividual = formData.donorType === "Individual";
+      if (isIndividual && !formData.phone.trim()) {
+        return t(`${NS}.phoneRequired`) || "Phone number is required for individual donors";
+      }
+      if (formData.phone.trim()) {
+        if (!isValidEthiopianPhone(formData.phone)) {
+          return t(`${NS}.phoneInvalid`) || "Please enter a valid Ethiopian phone number (+251 9... / 09...)";
+        }
+      }
+    }
+
+    return null;
   };
+
+  const isOrgOrEmbassy =
+    formData.donorType === "Organization" || formData.donorType === "Embassy";
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    const isValid = validateForm();
-    if (!isValid) return;
+    setSubmitAttempted(true);
+    setServerErrors({});
+
+    const nameErr = getFieldError("name");
+    const emailErr = getFieldError("email");
+    const phoneErr = getFieldError("phone");
+
+    if (nameErr || emailErr || phoneErr) {
+      haptics.error();
+      scrollToFirstError(formRef.current);
+      toast({
+        title: t("common.validationError") || "Validation Error",
+        description: nameErr || emailErr || phoneErr || t("common.fixErrors", "Please fix errors"),
+        variant: "destructive",
+      });
+      return;
+    }
 
     setLoading(true);
 
     const payload: Record<string, unknown> = {
       ...formData,
+      name: formData.name.trim(),
+      email: formData.email.trim() || undefined,
       phone: formData.phone.replace(/\s+/g, ""),
+      notes: formData.notes.trim() || undefined,
     };
-    // Only send establishment/aid/logo for org/embassy donors; clear otherwise.
-    if (formData.donorType !== "Organization" && formData.donorType !== "Embassy") {
+
+    if (!isOrgOrEmbassy) {
       delete payload.establishmentDate;
       delete payload.primaryAid;
       delete payload.avatar;
     } else {
-      payload.avatar = formData.logo;
+      payload.avatar = formData.logo || undefined;
+      payload.establishmentDate = formData.establishmentDate || undefined;
+      payload.primaryAid = formData.primaryAid || undefined;
     }
 
     try {
       if (isEditMode && id) {
         await donorApi.update(id, payload);
+        haptics.success();
         toast({
-          title: t(`${NS}.toastUpdateTitle`),
-          description: t(`${NS}.toastUpdateDesc`),
+          title: t(`${NS}.toastUpdateTitle`) || "Success",
+          description: t(`${NS}.toastUpdateDesc`) || "Donor updated successfully",
         });
       } else {
         await donorApi.create(payload);
+        haptics.success();
         toast({
-          title: t(`${NS}.toastCreateTitle`),
-          description: t(`${NS}.toastCreateDesc`),
+          title: t(`${NS}.toastCreateTitle`) || "Success",
+          description: t(`${NS}.toastCreateDesc`) || "Donor registered successfully",
         });
       }
+
+      clearDraft();
       queryClient.invalidateQueries({ queryKey: ["donors"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       navigate("/dashboard/donors");
     } catch (error: any) {
+      haptics.error();
       const serverMsg = error.response?.data?.message || "";
-      const newErrors = { ...errors };
+      const newErrors: Record<string, string> = {};
+
       if (serverMsg.toLowerCase().includes("email")) {
         newErrors.email = serverMsg;
       }
       if (serverMsg.toLowerCase().includes("phone")) {
         newErrors.phone = serverMsg;
       }
-      setErrors(newErrors);
-      if (!newErrors.email && !newErrors.phone) {
+
+      if (Object.keys(newErrors).length > 0) {
+        setServerErrors(newErrors);
+        scrollToFirstError(formRef.current);
+      } else {
         toast({
-          title: t(`${NS}.toastErrorTitle`),
-          description: serverMsg || t(`${NS}.toastErrorDesc`),
+          title: t(`${NS}.toastErrorTitle`) || "Error",
+          description: serverMsg || t(`${NS}.toastErrorDesc`) || "Failed to save donor record",
           variant: "destructive",
         });
       }
@@ -219,20 +324,6 @@ const DonorForm = () => {
       setLoading(false);
     }
   };
-
-  const hasChanges = !isEditMode || !initialDataRef.current ? true : (
-    formData.name !== initialDataRef.current.name ||
-    formData.email !== initialDataRef.current.email ||
-    formData.phone !== initialDataRef.current.phone ||
-    formData.donorType !== initialDataRef.current.donorType ||
-    formData.establishmentDate !== initialDataRef.current.establishmentDate ||
-    formData.primaryAid !== initialDataRef.current.primaryAid ||
-    formData.logo !== initialDataRef.current.logo ||
-    formData.notes !== initialDataRef.current.notes
-  );
-
-  const isOrgOrEmbassy =
-    formData.donorType === "Organization" || formData.donorType === "Embassy";
 
   if (isLoadingDonor) {
     return (
@@ -243,334 +334,323 @@ const DonorForm = () => {
   }
 
   return (
-    <div className="md:container mx-auto py-6 space-y-6">
+    <div className="container px-4 sm:px-6 md:px-8 mx-auto pt-4 pb-0 sm:py-6 space-y-6 max-w-4xl">
       {/* Header */}
       <div className="flex items-center gap-4">
         <Button
+          type="button"
           variant="ghost"
           size="icon"
-          onClick={() => navigate("/dashboard/donors")}
+          onClick={() => {
+            if (!isEditMode) {
+              saveDraftNow();
+            }
+            navigate("/dashboard/donors");
+          }}
+          className="rounded-full active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-out"
+          aria-label={t("common.back") || "Back"}
         >
           <ArrowLeft className="w-5 h-5" />
         </Button>
-        <div>
+        <div className="flex-1 min-w-0">
           <h1 className="text-2xl lg:text-3xl font-bold text-foreground">
-            {isEditMode ? t(`${NS}.editTitle`) : t(`${NS}.addTitle`)}
+            {isEditMode ? t(`${NS}.editTitle`, "Edit Donor") : t(`${NS}.addTitle`, "Add Donor")}
           </h1>
-          <p className="text-muted-foreground">
-            {isEditMode ? t(`${NS}.editSubtitle`) : t(`${NS}.addSubtitle`)}
+          <p className="text-muted-foreground text-sm mt-0.5">
+            {isEditMode ? t(`${NS}.editSubtitle`, "Update donor details") : t(`${NS}.addSubtitle`, "Register a new contributor or partner")}
           </p>
         </div>
       </div>
 
-      {/* Form */}
-      <form onSubmit={handleSubmit}>
-        <div className="grid gap-6 max-w-4xl">
-          {/* Basic Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t(`${NS}.basicInfo`)}</CardTitle>
-              <CardDescription>
-                {t(`${NS}.basicInfoDesc`)}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Name */}
-                <div className="col-span-2">
-                  <Label htmlFor="name">
-                    {t(`${NS}.donorName`)} <span className="text-destructive">*</span>
-                  </Label>
-                  <Input
-                    id="name"
-                    className="text-sm sm:text-base"
-                    value={formData.name}
-                    onChange={(e) =>{
-                      setFormData({ ...formData, name: e.target.value })
-                      setErrors({ ...errors, name: "" });
-                    }}
-                    placeholder={t(`${NS}.donorNamePh`)}
-                    required
-                  />
-                  {errors.name && (
-                    <p className="text-sm text-destructive mt-1">{errors.name}</p>
-                  )}
-                </div>
+      {/* Form Content */}
+      <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-6 max-w-4xl mx-auto pb-0 sm:pb-8">
+        {/* Offline banner */}
+        <OfflineBanner isOnline={isOnline} wasOffline={wasOffline} />
 
-                {/* Donor Type */}
-                <div>
-                  <Label htmlFor="donorType">{t(`${NS}.donorType`)}</Label>
+        {/* Restore draft banner */}
+        {showRestoreBanner && draftTimestamp && !isEditMode && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-primary/10 border border-primary/20 text-xs sm:text-sm animate-in fade-in-50 slide-in-from-top-1 duration-200">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="p-1.5 rounded-lg bg-primary/15 text-primary shrink-0 mt-0.5 sm:mt-0">
+                <RotateCcw className="h-4 w-4" />
+              </div>
+              <span className="leading-snug text-foreground/90">
+                You have a saved draft from{" "}
+                <span className="font-semibold text-primary">
+                  {formatDraftTime(draftTimestamp)}
+                </span>
+                .
+              </span>
+            </div>
+            <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto pt-1 sm:pt-0 border-t border-primary/15 sm:border-t-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="plain"
+                className="form-btn-ghost h-8 px-3 rounded-xl text-xs font-medium"
+                onClick={dismissRestoreBanner}
+              >
+                Dismiss
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="plain"
+                className="form-btn-primary h-8 px-3.5 rounded-xl text-xs font-medium shadow-sm"
+                onClick={restoreDraft}
+              >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                Restore Draft
+              </Button>
+            </div>
+          </div>
+        )}
+        {/* Section 1: Basic Information */}
+        <FormSection
+          title={t(`${NS}.basicInfo`, "Basic Information")}
+          description={t(`${NS}.basicInfoDesc`, "Contributor identity and categorization")}
+          icon={<User className="h-5 w-5" />}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <AccessibleFormField
+                id="donorName"
+                label={t(`${NS}.donorName`, "Donor / Organization Name")}
+                required
+                error={getFieldError("name")}
+              >
+                {(fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    value={formData.name}
+                    onChange={(e) => {
+                      setFormData({ ...formData, name: e.target.value });
+                      if (serverErrors.name) setServerErrors({ ...serverErrors, name: "" });
+                    }}
+                    onBlur={() => handleBlur("name")}
+                    placeholder={t(`${NS}.donorNamePh`, "e.g., Al-Amal Foundation / Fatima Ahmed")}
+                    disabled={loading}
+                    className="text-sm font-medium"
+                  />
+                )}
+              </AccessibleFormField>
+            </div>
+
+            <div>
+              <AccessibleFormField
+                id="donorType"
+                label={t(`${NS}.donorType`, "Donor Classification")}
+              >
+                {(fieldProps) => (
                   <Select
                     value={formData.donorType}
-                    onValueChange={(value) =>
-                      setFormData({ ...formData, donorType: value })
-                    }
+                    onValueChange={(val) => setFormData({ ...formData, donorType: val })}
+                    disabled={loading}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id={fieldProps.id}>
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Individual">{t(`${NS}.typeIndividual`)}</SelectItem>
-                      <SelectItem value="Corporate">{t(`${NS}.typeCorporate`)}</SelectItem>
-                      <SelectItem value="Foundation">{t(`${NS}.typeFoundation`)}</SelectItem>
-                      <SelectItem value="Organization">{t(`${NS}.typeOrganization`)}</SelectItem>
-                      <SelectItem value="Embassy">{t(`${NS}.typeEmbassy`)}</SelectItem>
+                    <SelectContent data-lenis-prevent>
+                      <SelectItem value="Individual">{t(`${NS}.typeIndividual`, "Individual")}</SelectItem>
+                      <SelectItem value="Corporate">{t(`${NS}.typeCorporate`, "Corporate")}</SelectItem>
+                      <SelectItem value="Foundation">{t(`${NS}.typeFoundation`, "Foundation")}</SelectItem>
+                      <SelectItem value="Organization">{t(`${NS}.typeOrganization`, "Organization")}</SelectItem>
+                      <SelectItem value="Embassy">{t(`${NS}.typeEmbassy`, "Embassy")}</SelectItem>
                     </SelectContent>
                   </Select>
-                </div>
+                )}
+              </AccessibleFormField>
+            </div>
 
-                {/* Organization / Embassy only — establishment date + primary aid */}
-                {isOrgOrEmbassy && (
-                  <>
-                    {/* Establishment date */}
-                    <div>
-                      <Label htmlFor="establishmentDate">
-                        {t(`${NS}.establishmentDate`)}
-                      </Label>
+            {/* Organization / Embassy specific fields */}
+            {isOrgOrEmbassy && (
+              <>
+                <div>
+                  <AccessibleFormField
+                    id="establishmentDate"
+                    label={t(`${NS}.establishmentDate`, "Establishment Date")}
+                    optionalLabel="Optional"
+                  >
+                    {(fieldProps) => (
                       <Input
-                        id="establishmentDate"
+                        {...fieldProps}
                         type="date"
-                        className="text-sm sm:text-base"
                         value={formData.establishmentDate}
                         onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            establishmentDate: e.target.value,
-                          })
-                        }
-                      />
-                    </div>
-
-                    {/* Primary kind of aid */}
-                    <div>
-                      <Label htmlFor="primaryAid">
-                        {t(`${NS}.primaryAid`)}
-                      </Label>
-                      <Select
-                        value={formData.primaryAid}
-                        onValueChange={(value) =>
-                          setFormData({
-                            ...formData,
-                            primaryAid: value as typeof formData.primaryAid,
-                          })
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue
-                            placeholder={t(`${NS}.primaryAidPh`)}
-                          />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="emergency_relief">
-                            {t(`${NS}.aidEmergencyRelief`)}
-                          </SelectItem>
-                          <SelectItem value="child_welfare">
-                            {t(`${NS}.aidChildWelfare`)}
-                          </SelectItem>
-                          <SelectItem value="medical_aid">
-                            {t(`${NS}.aidMedical`)}
-                          </SelectItem>
-                          <SelectItem value="food_distribution">
-                            {t(`${NS}.aidFoodDistribution`)}
-                          </SelectItem>
-                          <SelectItem value="education_fund">
-                            {t(`${NS}.aidEducation`)}
-                          </SelectItem>
-                          <SelectItem value="wash_programs">
-                            {t(`${NS}.aidWash`)}
-                          </SelectItem>
-                          <SelectItem value="other">
-                            {t(`${NS}.aidOther`)}
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {/* Logo */}
-                    <div className="col-span-1 md:col-span-2">
-                      <ImageUpload
-                        label={t(`${NS}.logo`)}
-                        value={formData.logo}
-                        onChange={(url) =>
-                          setFormData({ ...formData, logo: url })
+                          setFormData({ ...formData, establishmentDate: e.target.value })
                         }
                         disabled={loading}
-                        uploadPath="/upload/donor-logo"
-                        fieldName="logo"
                       />
-                    </div>
-                  </>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Contact Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t(`${NS}.contactInfo`)}</CardTitle>
-              <CardDescription>
-                {t(`${NS}.contactInfoDesc`)}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Email */}
-                <div>
-                  <Label htmlFor="email">{t(`${NS}.email`)}</Label>
-                  <Input
-                    id="email"
-                    className="text-sm sm:text-base"
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) =>{
-                      setFormData({ ...formData, email: e.target.value })
-                      setErrors({ ...errors, email: "" });
-                    }}
-                    placeholder={t(`${NS}.emailPh`)}
-                  />
-                  {errors.email && (
-                    <p className="text-sm text-destructive mt-1">{errors.email}</p>
-                  )}
+                    )}
+                  </AccessibleFormField>
                 </div>
 
-                {/* Phone */}
-                <div>
-                  <Label htmlFor="phone">{t(`${NS}.phone`)}</Label>
-                  <Input
-                    id="phone"
-                    ref={phoneRef}
-                    className="text-sm sm:text-base"
-                    value={formData.phone}
-                    onChange={(e) =>{
-                      const input = e.target;
-                      const cursorPos = input.selectionStart ?? 0;
-                      const rawBefore = (input.value.slice(0, cursorPos).match(/[\d+]/g) || []).length;
-                      const formatted = formatPhoneNumber(input.value);
-                      setFormData({ ...formData, phone: formatted })
-                      setErrors({ ...errors, phone: "" });
-                      if (formatted !== input.value) {
-                        queueMicrotask(() => {
-                          let newPos = 0;
-                          let digitCount = 0;
-                          for (let i = 0; i < formatted.length; i++) {
-                            if (/[\d+]/.test(formatted[i])) digitCount++;
-                            if (digitCount >= rawBefore) { newPos = i + 1; break; }
-                          }
-                          if (rawBefore === 0) newPos = 0;
-                          if (digitCount < rawBefore) newPos = formatted.length;
-                          input.setSelectionRange(newPos, newPos);
-                        });
-                      }
-                    }}
-                    placeholder={t(`${NS}.phonePh`)}
-                  />
-                  {errors.phone && (
-                    <p className="text-sm text-destructive mt-1">{errors.phone}</p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Location Information */}
-          {false && (<Card>
-            <CardHeader>
-              <CardTitle>{t(`${NS}.locationInfo`)}</CardTitle>
-              <CardDescription>
-                {t(`${NS}.locationInfoDesc`)}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Country */}
-                <div>
-                  <Label htmlFor="country">{t(`${NS}.country`)}</Label>
-                  <Input
-                    id="country"
-                    className="text-sm sm:text-base"
-                    value={formData.country}
-                    onChange={(e) =>
-                      setFormData({ ...formData, country: e.target.value })
-                    }
-                    placeholder={t(`${NS}.countryPh`)}
-                  />
+                <div className="sm:col-span-2">
+                  <AccessibleFormField
+                    id="primaryAid"
+                    label={t(`${NS}.primaryAid`, "Primary Aid Category Focus")}
+                    optionalLabel="Optional"
+                  >
+                    {(fieldProps) => (
+                      <Select
+                        value={formData.primaryAid}
+                        onValueChange={(val) =>
+                          setFormData({
+                            ...formData,
+                            primaryAid: val as DonorFormData["primaryAid"],
+                          })
+                        }
+                        disabled={loading}
+                      >
+                        <SelectTrigger id={fieldProps.id}>
+                          <SelectValue placeholder={t(`${NS}.primaryAidPh`, "Select primary focus")} />
+                        </SelectTrigger>
+                        <SelectContent data-lenis-prevent>
+                          <SelectItem value="emergency_relief">{t(`${NS}.aidEmergencyRelief`, "Emergency Relief")}</SelectItem>
+                          <SelectItem value="child_welfare">{t(`${NS}.aidChildWelfare`, "Child Welfare")}</SelectItem>
+                          <SelectItem value="medical_aid">{t(`${NS}.aidMedical`, "Medical Aid")}</SelectItem>
+                          <SelectItem value="food_distribution">{t(`${NS}.aidFoodDistribution`, "Food Distribution")}</SelectItem>
+                          <SelectItem value="education_fund">{t(`${NS}.aidEducation`, "Education Fund")}</SelectItem>
+                          <SelectItem value="wash_programs">{t(`${NS}.aidWash`, "WASH Programs")}</SelectItem>
+                          <SelectItem value="other">{t(`${NS}.aidOther`, "Other Support")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </AccessibleFormField>
                 </div>
 
-                {/* City */}
-                <div>
-                  <Label htmlFor="city">{t(`${NS}.city`)}</Label>
-                  <Input
-                    id="city"
-                    className="text-sm sm:text-base"
-                    value={formData.city}
-                    onChange={(e) =>
-                      setFormData({ ...formData, city: e.target.value })
-                    }
-                    placeholder={t(`${NS}.cityPh`)}
+                <div className="sm:col-span-2">
+                  <ImageUpload
+                    label={t(`${NS}.logo`, "Organization Logo / Emblem")}
+                    value={formData.logo}
+                    onChange={(url) => setFormData({ ...formData, logo: url })}
+                    disabled={loading}
+                    uploadPath="/upload/donor-logo"
+                    fieldName="logo"
                   />
                 </div>
-
-                {/* Address */}
-                <div className="col-span-2">
-                  <Label htmlFor="address">{t(`${NS}.address`)}</Label>
-                  <Textarea
-                    id="address"
-                    className="text-sm sm:text-base"
-                    value={formData.address}
-                    onChange={(e) =>
-                      setFormData({ ...formData, address: e.target.value })
-                    }
-                    placeholder={t(`${NS}.addressPh`)}
-                    rows={3}
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>)}
-
-          {/* Additional Information */}
-          <Card>
-            <CardHeader>
-              <CardTitle>{t(`${NS}.additionalInfo`)}</CardTitle>
-              <CardDescription>
-                {t(`${NS}.additionalInfoDesc`)}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div>
-                <Label htmlFor="notes">{t(`${NS}.notes`)}</Label>
-                <Textarea
-                  id="notes"
-                  className="text-sm sm:text-base"
-                  value={formData.notes}
-                  onChange={(e) =>
-                    setFormData({ ...formData, notes: e.target.value })
-                  }
-                  placeholder={t(`${NS}.notesPh`)}
-                  rows={4}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Actions */}
-          <div className="flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => navigate("/dashboard/donors")}
-            >
-              {t(`${NS}.cancel`)}
-            </Button>
-            <Button type="submit" disabled={loading || !hasChanges}>
-              {loading && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              <Save className="w-4 h-4 mr-2" />
-              {isEditMode ? t(`${NS}.updateDonor`) : t(`${NS}.createDonor`)}
-            </Button>
+              </>
+            )}
           </div>
-        </div>
+        </FormSection>
+
+        {/* Section 2: Contact Information */}
+        <FormSection
+          title={t(`${NS}.contactInfo`, "Contact Information")}
+          description={t(`${NS}.contactInfoDesc`, "Direct communication channels")}
+          icon={<Phone className="h-5 w-5" />}
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <AccessibleFormField
+              id="email"
+              label={t(`${NS}.email`, "Email Address")}
+              optionalLabel={formData.donorType !== "Individual" ? "Optional" : undefined}
+              error={getFieldError("email")}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  type="email"
+                  value={formData.email}
+                  onChange={(e) => {
+                    setFormData({ ...formData, email: e.target.value });
+                    if (serverErrors.email) setServerErrors({ ...serverErrors, email: "" });
+                  }}
+                  onBlur={() => handleBlur("email")}
+                  placeholder={t(`${NS}.emailPh`, "donor@example.com")}
+                  disabled={loading}
+                />
+              )}
+            </AccessibleFormField>
+
+            <AccessibleFormField
+              id="phone"
+              label={t(`${NS}.phone`, "Phone Number")}
+              optionalLabel={formData.donorType !== "Individual" ? "Optional" : undefined}
+              helperText="Ethiopian format: +251 9... or 09..."
+              error={getFieldError("phone")}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  ref={phoneRef}
+                  value={formData.phone}
+                  onChange={(e) => {
+                    handlePhoneChangeWithCursor(e.target, (formatted) => {
+                      setFormData({ ...formData, phone: formatted });
+                    });
+                    if (serverErrors.phone) setServerErrors({ ...serverErrors, phone: "" });
+                  }}
+                  onBlur={() => handleBlur("phone")}
+                  placeholder={t(`${NS}.phonePh`, "+251 91 234 5678")}
+                  disabled={loading}
+                />
+              )}
+            </AccessibleFormField>
+          </div>
+        </FormSection>
+
+        {/* Section 3: Notes & Documentation */}
+        <FormSection
+          title={t(`${NS}.additionalInfo`, "Additional Information")}
+          description={t(`${NS}.additionalInfoDesc`, "Internal remarks and background information")}
+          icon={<FileText className="h-5 w-5" />}
+          collapsible
+          defaultOpen={true}
+        >
+          <AccessibleFormField
+            id="notes"
+            label={t(`${NS}.notes`, "Internal Notes")}
+            optionalLabel="Optional"
+          >
+            {(fieldProps) => (
+              <Textarea
+                {...fieldProps}
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                placeholder={t(`${NS}.notesPh`, "Special agreements, contact preferences, partnership history...")}
+                rows={4}
+                disabled={loading}
+              />
+            )}
+          </AccessibleFormField>
+        </FormSection>
+
+        {/* Sticky Form Actions Bar */}
+        <FormActionsBar
+          isSticky
+          draftStatus={{
+            isSaving: isDraftSaving,
+            hasDraft,
+            lastSaved: draftTimestamp,
+            hasRequiredFields:
+              formData.name.trim().length >= 2 &&
+              (formData.donorType !== "Individual" ||
+                (formData.email.trim().length > 0 && formData.phone.trim().length > 0)),
+          }}
+          submitLabel={isEditMode ? t(`${NS}.updateDonor`, "Update Donor") : t(`${NS}.createDonor`, "Register Donor")}
+          cancelLabel={t(`${NS}.cancel`, "Cancel")}
+          onCancel={() =>
+            requestSafeClose(() => {
+              clearDraft();
+              navigate("/dashboard/donors");
+            })
+          }
+          isSubmitting={loading}
+          isDisabled={loading}
+        />
       </form>
+
+      {/* Unsaved changes confirmation dialog */}
+      <UnsavedChangesDialog
+        open={showConfirmModal}
+        title="Discard donor details?"
+        description="You have unsaved changes in this donor form. Discarding will lose the entered contributor profile."
+        confirmLabel="Discard & Exit"
+        cancelLabel="Continue Editing"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
     </div>
   );
 };

@@ -1,14 +1,6 @@
-import { useState, useEffect } from "react";
-import { Plus, X } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import { Plus, X, Loader2, Heart, Package, Calendar } from "lucide-react";
 import { supportHistoryApi, donorApi } from "@/services/api.service";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +13,37 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Heart } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useTranslation } from "react-i18next";
 import { Donor } from "@/types/api";
 
+// Shared UX Infrastructure
+import { useFormDraft } from "@/hooks/use-form-draft";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useHaptics } from "@/hooks/use-haptics";
+import { scrollToFirstError } from "@/lib/form-accessibility";
+import { AccessibleFormField } from "@/components/form/AccessibleFormField";
+import { ResponsiveModal } from "@/components/form/ResponsiveModal";
+import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+
 const NS = "dashboard.recordSupport";
+
+interface SupportItem {
+  name: string;
+  quantity: string;
+  unit: string;
+}
+
+interface SupportFormData {
+  supportType: string;
+  supportDate: string;
+  amountValue: string;
+  currency: string;
+  deliveredBy: string;
+  donorId: string;
+  volunteerId: string;
+  description: string;
+  notes: string;
+}
 
 interface RecordSupportModalProps {
   open: boolean;
@@ -37,37 +54,96 @@ interface RecordSupportModalProps {
   onSuccess: () => void;
 }
 
-const RecordSupportModal = ({
+const initialFormData: SupportFormData = {
+  supportType: "",
+  supportDate: new Date().toISOString().split("T")[0],
+  amountValue: "",
+  currency: "ETB",
+  deliveredBy: "",
+  donorId: "",
+  volunteerId: "",
+  description: "",
+  notes: "",
+};
+
+const RecordSupportModal: React.FC<RecordSupportModalProps> = ({
   open,
   onClose,
   targetType,
   targetId,
   targetName,
   onSuccess,
-}: RecordSupportModalProps) => {
+}) => {
   const { t } = useTranslation();
+  const { toast } = useToast();
+  const haptics = useHaptics();
+  const formRef = useRef<HTMLFormElement>(null);
+
   const [loading, setLoading] = useState(false);
   const [donors, setDonors] = useState<Donor[]>([]);
   const [loadingDonors, setLoadingDonors] = useState(false);
-  const { toast } = useToast();
 
-  const [formData, setFormData] = useState({
-    supportType: "",
-    supportDate: new Date().toISOString().split("T")[0],
-    amountValue: "",
-    currency: "ETB",
-    deliveredBy: "",
-    donorId: "",
-    volunteerId: "",
-    description: "",
-    notes: "",
+  const [formData, setFormData] = useState<SupportFormData>(initialFormData);
+  const [items, setItems] = useState<SupportItem[]>([]);
+  const [currentItem, setCurrentItem] = useState<SupportItem>({
+    name: "",
+    quantity: "",
+    unit: "",
   });
 
-  const [items, setItems] = useState<Array<{name: string; quantity: string; unit: string}>>([]);
-  const [currentItem, setCurrentItem] = useState({name: "", quantity: "", unit: ""});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [itemError, setItemError] = useState("");
+
+  const isDirty = Boolean(
+    formData.supportType ||
+    formData.amountValue ||
+    items.length > 0 ||
+    formData.description.trim() ||
+    formData.notes.trim()
+  );
+
+  // Unsaved changes confirmation dialog
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      clearDraft();
+      setFormData(initialFormData);
+      setItems([]);
+      onClose();
+    },
+  });
+
+  // LocalStorage draft autosave
+  const { clearDraft } = useFormDraft<{
+    formData: SupportFormData;
+    items: SupportItem[];
+  }>({
+    key: `record_support_${targetType}_${targetId}`,
+    data: { formData, items },
+    enabled: open,
+    onRestore: (saved) => {
+      if (saved.formData) setFormData(saved.formData);
+      if (saved.items) setItems(saved.items);
+      toast({
+        title: "Draft restored",
+        description: "Restored your previous unsaved aid distribution entry.",
+      });
+    },
+  });
 
   useEffect(() => {
     if (open) {
+      setFormData(initialFormData);
+      setItems([]);
+      setCurrentItem({ name: "", quantity: "", unit: "" });
+      setTouched({});
+      setSubmitAttempted(false);
       fetchDonors();
     }
   }, [open]);
@@ -76,8 +152,7 @@ const RecordSupportModal = ({
     setLoadingDonors(true);
     try {
       const response = await donorApi.getAll({ limit: 100 });
-      console.log(response)
-      setDonors(response.data.data);
+      setDonors(response.data?.data || []);
     } catch (error) {
       console.error("Failed to fetch donors", error);
     } finally {
@@ -85,26 +160,70 @@ const RecordSupportModal = ({
     }
   };
 
+  const getFieldError = (field: "supportType" | "supportDate"): string | null => {
+    const isFieldTouched = touched[field] || submitAttempted;
+    if (!isFieldTouched) return null;
+
+    if (field === "supportType") {
+      if (!formData.supportType) return t(`${NS}.selectType`) || "Support type is required";
+    }
+
+    if (field === "supportDate") {
+      if (!formData.supportDate) return "Support distribution date is required";
+    }
+
+    return null;
+  };
+
+  const handleBlur = (field: string) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  };
+
+  const addItem = () => {
+    if (!currentItem.name.trim() || !currentItem.quantity.trim() || !currentItem.unit.trim()) {
+      setItemError("Please fill out item name, quantity, and unit");
+      haptics.error();
+      return;
+    }
+
+    setItems((prev) => [...prev, { ...currentItem, name: currentItem.name.trim() }]);
+    setCurrentItem({ name: "", quantity: "", unit: "" });
+    setItemError("");
+    haptics.light();
+  };
+
+  const removeItem = (index: number) => {
+    setItems((prev) => prev.filter((_, i) => i !== index));
+    haptics.light();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitAttempted(true);
+
+    const typeErr = getFieldError("supportType");
+    const dateErr = getFieldError("supportDate");
+
+    if (typeErr || dateErr) {
+      haptics.error();
+      scrollToFirstError(formRef.current);
+      return;
+    }
+
     setLoading(true);
 
     try {
       const supportData: any = {
         supportType: formData.supportType,
-        supportDate: new Date(formData.supportDate).toISOString(), // Convert to ISO-8601 DateTime
-        targetType: targetType, // Required field in schema
+        supportDate: new Date(formData.supportDate).toISOString(),
+        targetType: targetType,
         amountValue: formData.amountValue ? parseFloat(formData.amountValue) : undefined,
         currency: formData.currency || undefined,
         itemsProvided: items.length > 0 ? items : undefined,
-        // deliveredBy: formData.deliveredBy || undefined,
-        // donorId: formData.donorId || undefined,
-        // volunteerId: formData.volunteerId || undefined,
-        description: formData.description || undefined,
-        notes: formData.notes || undefined,
+        description: formData.description.trim() || undefined,
+        notes: formData.notes.trim() || undefined,
       };
 
-      // Add target based on type
       if (targetType === "family") {
         supportData.familyId = targetId;
       } else if (targetType === "beneficiary") {
@@ -114,33 +233,21 @@ const RecordSupportModal = ({
       }
 
       await supportHistoryApi.create(supportData);
-      
-      toast({
-        title: t(`${NS}.toastSuccessTitle`),
-        description: t(`${NS}.toastSuccessDesc`),
-      });
+      haptics.success();
+      clearDraft();
 
-      // Reset form
-      setFormData({
-        supportType: "",
-        supportDate: new Date().toISOString().split("T")[0],
-        amountValue: "",
-        currency: "ETB",
-        deliveredBy: "",
-        donorId: "",
-        volunteerId: "",
-        description: "",
-        notes: "",
+      toast({
+        title: t(`${NS}.toastSuccessTitle`) || "Support Recorded",
+        description: t(`${NS}.toastSuccessDesc`) || `Recorded support for ${targetName}`,
       });
-      setItems([]);
-      setCurrentItem({name: "", quantity: "", unit: ""});
 
       onSuccess();
       onClose();
     } catch (error: any) {
+      haptics.error();
       toast({
-        title: t(`${NS}.toastErrorTitle`),
-        description: error.response?.data?.message || t(`${NS}.toastErrorDesc`),
+        title: t(`${NS}.toastErrorTitle`) || "Error",
+        description: error.response?.data?.message || t(`${NS}.toastErrorDesc`) || "Failed to record support",
         variant: "destructive",
       });
     } finally {
@@ -148,173 +255,219 @@ const RecordSupportModal = ({
     }
   };
 
-  const addItem = () => {
-    if (currentItem.name && currentItem.quantity && currentItem.unit) {
-      setItems([...items, currentItem]);
-      setCurrentItem({name: "", quantity: "", unit: ""});
-    }
-  };
-
-  const removeItem = (index: number) => {
-    setItems(items.filter((_, i) => i !== index));
-  };
-
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      {/* old: scroll broke with lenis — added data-lenis-prevent */}
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-lenis-prevent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Heart className="h-5 w-5 text-red-500" />
-            {t(`${NS}.title`)}
-          </DialogTitle>
-          <DialogDescription>
-            {t(`${NS}.description`, { name: targetName })}
-          </DialogDescription>
-        </DialogHeader>
-
-        <Alert>
-          <AlertDescription className="text-sm">
-            {t(`${NS}.alert`)}
-          </AlertDescription>
-        </Alert>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Support Type */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="supportType">
-                {t(`${NS}.supportType`)} <span className="text-red-500">*</span>
-              </Label>
-              <Select
-                value={formData.supportType}
-                onValueChange={(value) =>
-                  setFormData({ ...formData, supportType: value })
-                }
+    <>
+      <ResponsiveModal
+        open={open}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            requestSafeClose(onClose);
+          }
+        }}
+        title={
+          <span className="flex items-center gap-2">
+            <Heart className="h-5 w-5 text-rose-500 flex-shrink-0" />
+            <span>{t(`${NS}.title`) || "Record Aid / Support"}</span>
+          </span>
+        }
+        description={
+          <span>
+            {t(`${NS}.description`, { name: targetName }) || `Recording aid distributed to: ${targetName}`}
+          </span>
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          noValidate
+          className="space-y-5"
+          data-lenis-prevent
+        >
+          {/* Support Type & Distribution Date */}
+          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 dark:bg-muted/10 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <AccessibleFormField
+                id="supportType"
+                label={t(`${NS}.supportType`) || "Support Category"}
                 required
-                disabled={loading}
+                error={getFieldError("supportType")}
               >
-                <SelectTrigger>
-                  <SelectValue placeholder={t(`${NS}.selectType`)} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="financial">{t(`${NS}.typeFinancial`)}</SelectItem>
-                  <SelectItem value="food">{t(`${NS}.typeFood`)}</SelectItem>
-                  <SelectItem value="clothing">{t(`${NS}.typeClothing`)}</SelectItem>
-                  <SelectItem value="education">{t(`${NS}.typeEducation`)}</SelectItem>
-                  <SelectItem value="medical">{t(`${NS}.typeMedical`)}</SelectItem>
-                  <SelectItem value="housing">{t(`${NS}.typeHousing`)}</SelectItem>
-                  <SelectItem value="other">{t(`${NS}.typeOther`)}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+                {(fieldProps) => (
+                  <Select
+                    value={formData.supportType}
+                    onValueChange={(val) => {
+                      setFormData({ ...formData, supportType: val });
+                      if (touched.supportType) handleBlur("supportType");
+                    }}
+                    disabled={loading}
+                  >
+                    <SelectTrigger id={fieldProps.id}>
+                      <SelectValue placeholder={t(`${NS}.selectType`) || "Select category"} />
+                    </SelectTrigger>
+                    <SelectContent data-lenis-prevent>
+                      <SelectItem value="financial">{t(`${NS}.typeFinancial`) || "Financial Assistance"}</SelectItem>
+                      <SelectItem value="food">{t(`${NS}.typeFood`) || "Food Rations"}</SelectItem>
+                      <SelectItem value="clothing">{t(`${NS}.typeClothing`) || "Clothing & Textiles"}</SelectItem>
+                      <SelectItem value="education">{t(`${NS}.typeEducation`) || "Educational Supplies"}</SelectItem>
+                      <SelectItem value="medical">{t(`${NS}.typeMedical`) || "Medical / Health Aid"}</SelectItem>
+                      <SelectItem value="housing">{t(`${NS}.typeHousing`) || "Housing / Shelter"}</SelectItem>
+                      <SelectItem value="other">{t(`${NS}.typeOther`) || "Other Support"}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </AccessibleFormField>
 
-            <div className="space-y-2">
-              <Label htmlFor="supportDate">
-                {t(`${NS}.date`)} <span className="text-red-500">*</span>
-              </Label>
-              <Input
+              <AccessibleFormField
                 id="supportDate"
-                className="text-xs sm:text-base"
-                type="date"
-                value={formData.supportDate}
-                onChange={(e) =>
-                  setFormData({ ...formData, supportDate: e.target.value })
-                }
+                label={t(`${NS}.date`) || "Distribution Date"}
                 required
-                disabled={loading}
-              />
+                error={getFieldError("supportDate")}
+              >
+                {(fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    type="date"
+                    value={formData.supportDate}
+                    onChange={(e) =>
+                      setFormData({ ...formData, supportDate: e.target.value })
+                    }
+                    onBlur={() => handleBlur("supportDate")}
+                    disabled={loading}
+                    className="transition-all focus-visible:ring-2"
+                  />
+                )}
+              </AccessibleFormField>
             </div>
           </div>
 
-          {/* Financial Support */}
-          <div className="space-y-4">
-            <h3 className="font-semibold text-sm">{t(`${NS}.financialSupport`)}</h3>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="col-span-2 space-y-2">
-                <Label htmlFor="amountValue">{t(`${NS}.amount`)}</Label>
-                <Input
+          {/* Financial Value (Optional or Conditional) */}
+          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 dark:bg-muted/10 space-y-4">
+            <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Heart className="h-3.5 w-3.5 text-primary" />
+              {t(`${NS}.financialSupport`) || "Financial Value (If Applicable)"}
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <AccessibleFormField
                   id="amountValue"
-                  className="text-sm sm:text-base"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.amountValue}
-                  onChange={(e) =>
-                    setFormData({ ...formData, amountValue: e.target.value })
-                  }
-                  placeholder={t(`${NS}.amountPh`)}
-                  disabled={loading}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="currency">{t(`${NS}.currency`)}</Label>
-                <Select
-                  value={formData.currency}
-                  onValueChange={(value) =>
-                    setFormData({ ...formData, currency: value })
-                  }
-                  disabled={loading}
+                  label={t(`${NS}.amount`) || "Amount"}
+                  optionalLabel="Optional"
                 >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ETB">ETB (Birr)</SelectItem>
-                    <SelectItem value="USD">USD ($)</SelectItem>
-                    <SelectItem value="EUR">EUR (€)</SelectItem>
-                  </SelectContent>
-                </Select>
+                  {(fieldProps) => (
+                    <Input
+                      {...fieldProps}
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.amountValue}
+                      onChange={(e) =>
+                        setFormData({ ...formData, amountValue: e.target.value })
+                      }
+                      placeholder={t(`${NS}.amountPh`) || "0.00"}
+                      disabled={loading}
+                      className="transition-all focus-visible:ring-2"
+                    />
+                  )}
+                </AccessibleFormField>
+              </div>
+
+              <div>
+                <AccessibleFormField
+                  id="currency"
+                  label={t(`${NS}.currency`) || "Currency"}
+                  optionalLabel="Default ETB"
+                >
+                  {(fieldProps) => (
+                    <Select
+                      value={formData.currency}
+                      onValueChange={(val) => setFormData({ ...formData, currency: val })}
+                      disabled={loading}
+                    >
+                      <SelectTrigger id={fieldProps.id}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent data-lenis-prevent>
+                        <SelectItem value="ETB">ETB (Birr)</SelectItem>
+                        <SelectItem value="USD">USD ($)</SelectItem>
+                        <SelectItem value="EUR">EUR (€)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                </AccessibleFormField>
               </div>
             </div>
           </div>
 
-          {/* Items Provided */}
-          <div className="space-y-4">
-            <h3 className="font-semibold text-sm">{t(`${NS}.itemsProvided`)}</h3>
-            
-            {/* Added Items List */}
+          {/* In-Kind Items Provided */}
+          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 dark:bg-muted/10 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Package className="h-3.5 w-3.5 text-primary" />
+                {t(`${NS}.itemsProvided`) || "In-Kind Items Distributed"}
+              </h4>
+              {items.length > 0 && (
+                <span className="text-xs font-medium text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                  {items.length} item{items.length > 1 ? "s" : ""}
+                </span>
+              )}
+            </div>
+
+            {/* List of current items */}
             {items.length > 0 && (
               <div className="space-y-2">
-                {items.map((item, index) => (
-                  <div key={index} className="flex items-center gap-2 p-2 bg-muted rounded-md">
-                    <span className="flex-1">
-                      {item.name}: {item.quantity} {item.unit}
+                {items.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-border/50 bg-background/60 backdrop-blur-sm text-xs sm:text-sm"
+                  >
+                    <span className="font-medium text-foreground">
+                      {item.name} —{" "}
+                      <span className="text-muted-foreground font-normal">
+                        {item.quantity} {item.unit}
+                      </span>
                     </span>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
-                      onClick={() => removeItem(index)}
+                      size="icon"
+                      onClick={() => removeItem(idx)}
                       disabled={loading}
+                      className="h-7 w-7 rounded-full text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${item.name}`}
                     >
-                      <X className="h-4 w-4" />
+                      <X className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Add Item Form */}
-            <div className="grid grid-cols-12 gap-2">
-              <div className="col-span-5 space-y-2">
-                <Label htmlFor="itemName">{t(`${NS}.itemName`)}</Label>
+            {/* Add item input row */}
+            <div className="grid grid-cols-12 gap-2 pt-1 items-end">
+              <div className="col-span-12 sm:col-span-5 space-y-1">
+                <Label htmlFor="itemName" className="text-xs font-medium text-muted-foreground">
+                  {t(`${NS}.itemName`) || "Item Name"}
+                </Label>
                 <Input
                   id="itemName"
-                  className="text-sm sm:text-base"
                   value={currentItem.name}
                   onChange={(e) =>
                     setCurrentItem({ ...currentItem, name: e.target.value })
                   }
-                  placeholder={t(`${NS}.itemNamePh`)}
+                  placeholder={t(`${NS}.itemNamePh`) || "e.g. Flour, Uniform"}
                   disabled={loading}
+                  className="h-9 text-xs sm:text-sm"
                 />
               </div>
-              <div className="col-span-3 space-y-2">
-                <Label htmlFor="itemQuantity">{t(`${NS}.quantity`)}</Label>
+
+              <div className="col-span-6 sm:col-span-3 space-y-1">
+                <Label htmlFor="itemQuantity" className="text-xs font-medium text-muted-foreground">
+                  {t(`${NS}.quantity`) || "Quantity"}
+                </Label>
                 <Input
                   id="itemQuantity"
-                  className="text-sm sm:text-base"
                   type="number"
                   step="0.1"
                   min="0"
@@ -322,156 +475,133 @@ const RecordSupportModal = ({
                   onChange={(e) =>
                     setCurrentItem({ ...currentItem, quantity: e.target.value })
                   }
-                  placeholder={t(`${NS}.quantityPh`)}
+                  placeholder={t(`${NS}.quantityPh`) || "e.g. 25"}
                   disabled={loading}
+                  className="h-9 text-xs sm:text-sm"
                 />
               </div>
-              <div className="col-span-2 space-y-2">
-                <Label htmlFor="itemUnit">{t(`${NS}.unit`)}</Label>
+
+              <div className="col-span-6 sm:col-span-2 space-y-1">
+                <Label htmlFor="itemUnit" className="text-xs font-medium text-muted-foreground">
+                  {t(`${NS}.unit`) || "Unit"}
+                </Label>
                 <Input
                   id="itemUnit"
-                  className="text-sm sm:text-base"
                   value={currentItem.unit}
                   onChange={(e) =>
                     setCurrentItem({ ...currentItem, unit: e.target.value })
                   }
-                  placeholder={t(`${NS}.unitPh`)}
+                  placeholder={t(`${NS}.unitPh`) || "kg, pcs"}
                   disabled={loading}
+                  className="h-9 text-xs sm:text-sm"
                 />
               </div>
-              <div className="col-span-2 flex items-end">
+
+              <div className="col-span-12 sm:col-span-2">
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   onClick={addItem}
                   disabled={loading || !currentItem.name || !currentItem.quantity || !currentItem.unit}
-                  className="w-full"
+                  className="w-full h-9 text-xs gap-1"
                 >
-                  <Plus className="w-3 ml-1 sm:ml-0 sm:w-4 h-3 sm:h-4 mr-1 sm:mr-2" />
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add</span>
                 </Button>
               </div>
             </div>
-          </div>
 
-          {/* Delivery Information */}
-          {false && (
-
-          <div className="space-y-4">
-            <h3 className="font-semibold text-sm">{t(`${NS}.deliveryAttribution`)}</h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="donorId">{t(`${NS}.donor`)}</Label>
-                <Select
-                  value={formData.donorId || undefined}
-                  onValueChange={(value) =>
-                    setFormData({ ...formData, donorId: value })
-                  }
-                  disabled={loading || loadingDonors}
-                  >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t(`${NS}.selectDonor`)} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {donors.map((donor) => (
-                      <SelectItem key={donor._id} value={donor._id}>
-                        {donor.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {formData.donorId && (
-                  <button
-                  type="button"
-                  onClick={() => setFormData({ ...formData, donorId: "" })}
-                  className="text-xs text-muted-foreground hover:text-foreground underline"
-                  >
-                    {t(`${NS}.clearSelection`)}
-                  </button>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="volunteerId">{t(`${NS}.volunteerStaff`)}</Label>
-                <Input
-                  id="volunteerId"
-                  className="text-sm sm:text-base"
-                  value={formData.volunteerId}
-                  onChange={(e) =>
-                    setFormData({ ...formData, volunteerId: e.target.value })
-                  }
-                  placeholder={t(`${NS}.volunteerPh`)}
-                  disabled={loading}
-                  />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="deliveredBy">{t(`${NS}.deliveredBy`)}</Label>
-              <Input
-                id="deliveredBy"
-                className="text-sm sm:text-base"
-                value={formData.deliveredBy}
-                onChange={(e) =>
-                  setFormData({ ...formData, deliveredBy: e.target.value })
-                }
-                placeholder={t(`${NS}.deliveredByPh`)}
-                disabled={loading}
-                />
-            </div>
+            {itemError && (
+              <p role="alert" className="text-xs text-destructive">
+                {itemError}
+              </p>
+            )}
           </div>
-          )}
 
           {/* Description & Notes */}
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="description">{t(`${NS}.description`)}</Label>
-              <Textarea
-                id="description"
-                value={formData.description}
-                onChange={(e) =>
-                  setFormData({ ...formData, description: e.target.value })
-                }
-                placeholder={t(`${NS}.descriptionPh`)}
-                rows={2}
-                disabled={loading}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="notes">{t(`${NS}.notes`)}</Label>
-              <Textarea
-                id="notes"
-                value={formData.notes}
-                onChange={(e) =>
-                  setFormData({ ...formData, notes: e.target.value })
-                }
-                placeholder={t(`${NS}.notesPh`)}
-                rows={2}
-                disabled={loading}
-              />
-            </div>
+            <AccessibleFormField
+              id="description"
+              label={t(`${NS}.description`) || "Context / Purpose"}
+              optionalLabel="Optional"
+            >
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  value={formData.description}
+                  onChange={(e) =>
+                    setFormData({ ...formData, description: e.target.value })
+                  }
+                  placeholder={t(`${NS}.descriptionPh`) || "Purpose of aid distribution, emergency context..."}
+                  rows={2}
+                  disabled={loading}
+                />
+              )}
+            </AccessibleFormField>
+
+            <AccessibleFormField
+              id="notes"
+              label={t(`${NS}.notes`) || "Internal Notes"}
+              optionalLabel="Optional"
+            >
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  value={formData.notes}
+                  onChange={(e) =>
+                    setFormData({ ...formData, notes: e.target.value })
+                  }
+                  placeholder={t(`${NS}.notesPh`) || "Additional observations, receipt numbers..."}
+                  rows={2}
+                  disabled={loading}
+                />
+              )}
+            </AccessibleFormField>
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
-              {t(`${NS}.cancel`)}
+          {/* Actions */}
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-3 border-t border-border/60">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => requestSafeClose(onClose)}
+              disabled={loading}
+              className="w-full sm:w-auto"
+            >
+              {t(`${NS}.cancel`) || "Cancel"}
             </Button>
             <Button
-            className="mb-3"
-             type="submit" disabled={loading}>
+              type="submit"
+              disabled={loading}
+              className="w-full sm:w-auto min-w-[140px] font-semibold"
+            >
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t(`${NS}.recording`)}
+                  {t(`${NS}.recording`) || "Recording..."}
                 </>
               ) : (
                 <>
-                  <Heart className="mr-2 h-4 w-4" />
-                  {t(`${NS}.recordSupportBtn`)}
+                  <Heart className="mr-2 h-4 w-4 text-rose-300" />
+                  {t(`${NS}.recordSupportBtn`) || "Record Support"}
                 </>
               )}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </ResponsiveModal>
+
+      {/* Discard confirmation dialog */}
+      <UnsavedChangesDialog
+        open={showConfirmModal}
+        title="Discard aid record entry?"
+        description="You have unsaved aid information in this form. If you close now, the entered items will not be logged."
+        confirmLabel="Discard & Close"
+        cancelLabel="Continue Editing"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 };
 

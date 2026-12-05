@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { useLenis } from "lenis/react";
 
@@ -6,11 +6,18 @@ export default function ScrollToTop() {
   const { pathname } = useLocation();
   const lenis = useLenis();
 
+  // Reset scroll synchronously before browser paint to prevent down-page flash on reload
+  useLayoutEffect(() => {
+    if ("scrollRestoration" in history) {
+      history.scrollRestoration = "manual";
+    }
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   useEffect(() => {
+    window.scrollTo(0, 0);
     if (lenis) {
-      lenis.scrollTo(0, { immediate: true });
-    } else {
-      window.scrollTo(0, 0);
+      lenis.scrollTo(0, { immediate: true, force: true });
     }
   }, [pathname, lenis]);
 

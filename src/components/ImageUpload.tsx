@@ -161,7 +161,7 @@ export default function ImageUpload({
   };
 
   return (
-    <div className="space-y-2 inline-flex flex-col justify-start">
+    <div className="space-y-2 flex flex-col justify-start w-full sm:w-auto">
       <Label>{label}</Label>
       
       {/* Preview */}
@@ -200,17 +200,20 @@ export default function ImageUpload({
           <div className="flex gap-2">
             <Button
               type="button"
+              variant="plain"
               onClick={capturePhoto}
               disabled={uploading}
+              className="form-btn-primary rounded-xl h-10 sm:h-9 px-4"
             >
               <Camera className="h-4 w-4 mr-2" />
               Capture Photo
             </Button>
             <Button
               type="button"
-              variant="outline"
+              variant="plain"
               onClick={stopCamera}
               disabled={uploading}
+              className="form-btn-cancel rounded-xl h-10 sm:h-9 px-4"
             >
               Cancel
             </Button>
@@ -220,21 +223,23 @@ export default function ImageUpload({
 
       {/* Upload Buttons */}
       {!value && !showCamera && (
-        <div className="grid grid-cols-1 justify-items-stretch sm:grid-cols-2 gap-2 w-auto">
+        <div className="grid grid-cols-1 justify-items-stretch sm:grid-cols-2 gap-2 w-full sm:w-auto sm:max-w-sm">
           <Button
             type="button"
-            variant="outline"
+            variant="plain"
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled || uploading}
+            className="form-btn-cancel rounded-xl h-10 sm:h-9 px-4"
           >
             <Upload className="h-4 w-4 mr-2" />
             Upload Photo
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="plain"
             onClick={startCamera}
             disabled={disabled || uploading}
+            className="form-btn-cancel rounded-xl h-10 sm:h-9 px-4"
           >
             <Camera className="h-4 w-4 mr-2" />
             Take Photo

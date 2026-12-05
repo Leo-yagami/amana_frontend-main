@@ -1,110 +1,10 @@
-// import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
-// import { Doughnut } from "react-chartjs-2";
-
-// ChartJS.register(ArcElement, Tooltip, Legend);
-
-// type DonutItem = {
-//   label: string;
-//   value: number;
-//   color: string;
-// };
-
-// export default function AnalyticsDonutChart({
-//   items,
-// }: {
-//   items: DonutItem[];
-// }) {
-//   const data = {
-//     labels: items.map((i) => i.label),
-//     datasets: [
-//       {
-//         data: items.map((i) => i.value),
-//         backgroundColor: items.map((i) => i.color),
-//         borderWidth: 0,
-//         cutout: "70%",
-//       },
-//     ],
-//   };
-
-//   const options = {
-//     responsive: true,
-//     maintainAspectRatio: false,
-//     plugins: {
-//       legend: { display: false },
-//       tooltip: {
-//         backgroundColor: "#053D35",
-//         titleColor: "#fff",
-//         bodyColor: "#fff",
-//         padding: 12,
-//         cornerRadius: 10,
-//         displayColors: true,
-//       },
-//     },
-//   };
-
-//   return (
-//     <div className="h-[240px] w-full flex items-center justify-center">
-//       <div className="w-[180px] h-[180px]">
-//         <Doughnut data={data} options={options} />
-//       </div>
-//     </div>
-//   );
-// }
-
-// import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
-// import { Doughnut } from "react-chartjs-2";
-
-// ChartJS.register(ArcElement, Tooltip, Legend);
-
-// type DonutItem = {
-//   label: string;
-//   value: number;
-//   color: string;
-// };
-
-// export default function AnalyticsDonutChart({ items }: { items: DonutItem[] }) {
-//   const data = {
-//     labels: items.map((i) => i.label),
-//     datasets: [
-//       {
-//         data: items.map((i) => i.value),
-//         backgroundColor: items.map((i) => i.color),
-//         borderWidth: 0,
-//         cutout: "72%",
-//       },
-//     ],
-//   };
-
-//   const options = {
-//     responsive: true,
-//     maintainAspectRatio: false,
-//     plugins: {
-//       legend: { display: false },
-//       tooltip: {
-//         backgroundColor: "#053D35",
-//         titleColor: "#fff",
-//         bodyColor: "#fff",
-//         padding: 12,
-//         cornerRadius: 10,
-//         displayColors: true,
-//       },
-//     },
-//   };
-
-//   return (
-//     <div className="h-[240px] w-full flex items-center justify-center">
-//       <div className="w-[180px] h-[180px]">
-//         <Doughnut data={data} options={options} />
-//       </div>
-//     </div>
-//   );
-// }
 import { Chart as ChartJS, ArcElement, Tooltip } from "chart.js";
 import { Doughnut } from "react-chartjs-2";
+import { cn } from "@/lib/utils";
 
 ChartJS.register(ArcElement, Tooltip);
 
-type DonutItem = {
+export type DonutItem = {
   label: string;
   value: number;
   color: string;
@@ -112,14 +12,18 @@ type DonutItem = {
 
 type Props = {
   items: DonutItem[];
-  height?: number;
+  height?: number | string;
   size?: number;
+  className?: string;
+  legendClassName?: string;
 };
 
 export default function AnalyticsDonutChart({
   items,
-  height = 260,
-  size = 160,
+  height,
+  size = 100,
+  className,
+  legendClassName,
 }: Props) {
   const total = items.reduce((sum, item) => sum + item.value, 0);
 
@@ -151,36 +55,46 @@ export default function AnalyticsDonutChart({
   };
 
   return (
-    <div className="flex flex-col gap-4" style={{ height }}>
-      {/* Donut */}
-      <div className="flex items-center justify-center">
-        <div style={{ width: size, height: size }}>
+    <div
+      className={cn("flex flex-col gap-2 min-h-0 w-full flex-1", className)}
+      style={height ? { height } : undefined}
+    >
+      {/* Donut Canvas */}
+      <div className="flex items-center justify-center shrink-0">
+        <div style={{ width: size, height: size }} className="relative flex items-center justify-center">
           <Doughnut data={data} options={options} />
         </div>
       </div>
 
-      {/* Legend / Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-x-6 gap-y-2 px-2">
+      {/* Legend / Breakdown — scrollable container */}
+      <div
+        className={cn(
+          "flex-1 min-h-0 overflow-y-auto px-1 pr-2 space-y-0.5 scrollbar-thin",
+          legendClassName
+        )}
+        data-lenis-prevent
+      >
         {items.map((item) => {
-          const total = items.reduce((sum, i) => sum + i.value, 0);
           const percent = total ? Math.round((item.value / total) * 100) : 0;
 
           return (
             <div
               key={item.label}
-              className="flex flex-wrap items-center justify-between text-sm"
+              className="flex items-center justify-between text-xs py-0.5 px-1.5 rounded [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/40 transition-colors duration-150"
             >
               {/* Left: dot + label */}
-              <div className="flex items-center gap-0.5 sm:gap-2">
+              <div className="flex items-center gap-2 min-w-0 pr-2">
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
+                  className="w-2 h-2 rounded-full shrink-0"
                   style={{ backgroundColor: item.color }}
                 />
-                <span className="text-foreground">{item.label}</span>
+                <span className="text-foreground/90 truncate font-medium text-xs" title={item.label}>
+                  {item.label}
+                </span>
               </div>
 
               {/* Right: percentage */}
-              <span className="text-muted-foreground font-medium">
+              <span className="text-muted-foreground font-mono font-medium shrink-0 tabular-nums text-xs">
                 {percent}%
               </span>
             </div>

@@ -1,22 +1,27 @@
-import { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { familyApi } from "@/services/api.service";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { Loader2, Zap } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+
+// Shared UX Infrastructure
+import { useFormDraft } from "@/hooks/use-form-draft";
+import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
+import { useHaptics } from "@/hooks/use-haptics";
+import {
+  cleanPhoneNumber,
+  isValidEthiopianPhone,
+  handlePhoneChangeWithCursor,
+} from "@/lib/phone-utils";
+import { scrollToFirstError, autoFocusFirstFieldOnDesktop } from "@/lib/form-accessibility";
+import { AccessibleFormField } from "@/components/form/AccessibleFormField";
+import { ResponsiveModal } from "@/components/form/ResponsiveModal";
+import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { cn } from "@/lib/utils";
 
 interface QuickFamilyRegistrationModalProps {
   open: boolean;
@@ -24,89 +29,160 @@ interface QuickFamilyRegistrationModalProps {
   onSuccess: (familyId: string, shouldAddMember: boolean) => void;
 }
 
-const QuickFamilyRegistrationModal = ({
+interface QuickFormData {
+  familyName: string;
+  phoneNumber: string;
+  briefReason: string;
+  addFirstMember: boolean;
+}
+
+const initialFormData: QuickFormData = {
+  familyName: "",
+  phoneNumber: "",
+  briefReason: "",
+  addFirstMember: false,
+};
+
+const QuickFamilyRegistrationModal: React.FC<QuickFamilyRegistrationModalProps> = ({
   open,
   onClose,
   onSuccess,
-}: QuickFamilyRegistrationModalProps) => {
+}) => {
   const { t } = useTranslation();
-  const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const haptics = useHaptics();
+
+  const [loading, setLoading] = useState(false);
+  const [formData, setFormData] = useState<QuickFormData>(initialFormData);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
-  const [formData, setFormData] = useState({
-    familyName: "",
-    phoneNumber: "",
-    // region: "",
-    briefReason: "",
-    addFirstMember: false,
+  const isDirty = Boolean(
+    formData.familyName.trim() ||
+    formData.phoneNumber.trim() ||
+    formData.briefReason.trim()
+  );
+
+  // Unsaved changes protection
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      clearDraft();
+      setFormData(initialFormData);
+      onClose();
+    },
   });
 
-  const formatPhoneNumber = (value: string): string => {
-    const cleaned = value.replace(/[^\d+]/g, '');
+  // LocalStorage draft autosave
+  const { clearDraft } = useFormDraft<QuickFormData>({
+    key: "quick_family_registration",
+    data: formData,
+    enabled: open,
+    onRestore: (saved) => {
+      setFormData(saved);
+      toast({
+        title: "Draft restored",
+        description: "Restored your quick registration intake draft.",
+      });
+    },
+  });
 
-    if (cleaned.startsWith('+')) {
-      if (cleaned.startsWith('+251')) {
-        const digits = cleaned.replace(/\D/g, '');
-        if (digits.length <= 3) return cleaned;
-        const after = digits.slice(3);
-        if (after.length <= 2) return `+251 ${after}`;
-        if (after.length <= 5) return `+251 ${after.slice(0, 2)} ${after.slice(2)}`;
-        return `+251 ${after.slice(0, 2)} ${after.slice(2, 5)} ${after.slice(5, 9)}`;
+  useEffect(() => {
+    if (open) {
+      setFormData(initialFormData);
+      setTouched({});
+      setSubmitAttempted(false);
+      autoFocusFirstFieldOnDesktop(formRef.current);
+    }
+  }, [open]);
+
+  const getFieldError = (field: "familyName" | "phoneNumber"): string | null => {
+    const isFieldTouched = touched[field] || submitAttempted;
+    if (!isFieldTouched) return null;
+
+    if (field === "familyName") {
+      if (!formData.familyName.trim()) {
+        return t("quickRegistration.familyName") || "Family name is required";
       }
-      const digits = cleaned.replace(/\D/g, '');
-      if (digits.length <= 4) return cleaned;
-      if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
-      return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 11)}`;
+      if (formData.familyName.trim().length < 2) {
+        return "Family name must be at least 2 characters";
+      }
     }
 
-    const digits = cleaned.replace(/\D/g, '');
-    if (digits.length <= 3) return digits;
-    if (digits.length <= 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
-    return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 10)}`;
+    if (field === "phoneNumber") {
+      const clean = cleanPhoneNumber(formData.phoneNumber);
+      if (!clean) {
+        return t("quickRegistration.phoneNumber") || "Phone number is required";
+      }
+      if (!isValidEthiopianPhone(clean)) {
+        return (
+          t("familyForm.validationPhoneFormat") ||
+          "Enter a valid Ethiopian number (e.g. +251 91 123 4567 or 0911234567)"
+        );
+      }
+    }
+
+    return null;
+  };
+
+  const handleBlur = (field: string) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitAttempted(true);
+
+    const nameErr = getFieldError("familyName");
+    const phoneErr = getFieldError("phoneNumber");
+
+    if (nameErr || phoneErr) {
+      haptics.error();
+      scrollToFirstError(formRef.current);
+      return;
+    }
+
     setLoading(true);
 
     try {
-      // Create family with minimal information
+      const cleanPhone = cleanPhoneNumber(formData.phoneNumber);
       const familyData = {
-        familyName: formData.familyName,
-        primaryPhone: formData.phoneNumber,
-        // region: formData.region || undefined,
-        notes: formData.briefReason || undefined,
-        // Smart defaults
+        familyName: formData.familyName.trim(),
+        primaryPhone: cleanPhone,
+        notes: formData.briefReason.trim() || undefined,
         urgencyLevel: "medium",
         registrationStatus: "incomplete",
-        registrationCompleted: false, // Flag as incomplete
+        registrationCompleted: false,
         registrationType: "quick",
         members: [],
       };
 
       const response = await familyApi.create(familyData);
-      
+      haptics.success();
+      clearDraft();
+
       toast({
-        title: t("quickRegistration.successTitle"),
-        description: t("quickRegistration.successDesc"),
+        title: t("quickRegistration.successTitle") || "Family created",
+        description: t("quickRegistration.successDesc") || "Quick registration created successfully.",
       });
 
-      // Call onSuccess with family ID and whether to add member
-      onSuccess(response.data._id, formData.addFirstMember);
-      
-      // Reset form
-      setFormData({
-        familyName: "",
-        phoneNumber: "",
-        // region: "",
-        briefReason: "",
-        addFirstMember: false,
-      });
+      const newId = response.data?._id || response.data?.id;
+      onSuccess(newId, formData.addFirstMember);
+      setFormData(initialFormData);
+      onClose();
     } catch (error: any) {
+      haptics.error();
       toast({
-        title: t("common.error"),
-        description: error.response?.data?.message || t("quickRegistration.errorDesc"),
+        title: t("common.error") || "Error",
+        description: error.response?.data?.message || t("quickRegistration.errorDesc") || "Failed to register family",
         variant: "destructive",
       });
     } finally {
@@ -114,146 +190,182 @@ const QuickFamilyRegistrationModal = ({
     }
   };
 
-  //removed code relocation
-//   <div className="space-y-2">
-//   <Label htmlFor="region">Region/Kebele (Optional)</Label>
-//   <Input
-//     id="region"
-//     value={formData.region}
-//     onChange={(e) =>
-//       setFormData({ ...formData, region: e.target.value })
-//     }
-//     placeholder="e.g., Addis Ababa, Kirkos"
-//     disabled={loading}
-//   />
-// </div>
+  const briefReasonLabel = (
+    t("quickRegistration.briefReason") || "Brief Reason / Situation"
+  ).replace(/\s*\(Optional\)\s*$/i, "");
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-yellow-500" />
-            {t("quickRegistration.title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("quickRegistration.description")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <Alert>
-          <AlertDescription className="text-sm">
-            ⚡ {t("quickRegistration.alert")}
-          </AlertDescription>
-        </Alert>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="familyName">
-              {t("quickRegistration.familyName")} <span className="text-red-500">*</span>
-            </Label>
-            <Input
-              id="familyName"
-              value={formData.familyName}
-              onChange={(e) =>
-                setFormData({ ...formData, familyName: e.target.value })
-              }
-              placeholder={t("quickRegistration.familyNamePlaceholder")}
+    <>
+      <ResponsiveModal
+        open={open}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) {
+            requestSafeClose(onClose);
+          }
+        }}
+        title={
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 border border-amber-500/25 text-amber-500">
+              <Zap className="h-4 w-4" />
+            </span>
+            <span className="truncate">{t("quickRegistration.title") || "Quick Family Registration"}</span>
+          </span>
+        }
+        description={
+          t("quickRegistration.description") ||
+          "Rapid initial intake to log urgent family contact before complete census."
+        }
+        maxWidthClass="max-w-xl"
+      >
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          noValidate
+          className="space-y-4"
+          data-lenis-prevent
+        >
+          {/* Quick Intake Fields */}
+          <div className="p-4 sm:p-5 rounded-2xl border border-border/60 bg-muted/20 dark:bg-muted/10 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <AccessibleFormField
+              id="quickFamilyName"
+              label={t("quickRegistration.familyName") || "Family Name"}
               required
-              disabled={loading}
-            />
-          </div>
-
-          <div className="space-y-2">
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="phoneNumber">
-              {t("quickRegistration.phoneNumber")} <span className="text-red-500">*</span>
-            </Label>
-            <Input
-              id="phoneNumber"
-              ref={phoneRef}
-              type="tel"
-              value={formData.phoneNumber}
-              onChange={(e) => {
-                const input = e.target;
-                const cursorPos = input.selectionStart ?? 0;
-                const rawBefore = (input.value.slice(0, cursorPos).match(/[\d+]/g) || []).length;
-                const formatted = formatPhoneNumber(input.value);
-                setFormData({ ...formData, phoneNumber: formatted });
-                if (formatted !== input.value) {
-                  queueMicrotask(() => {
-                    let newPos = 0;
-                    let digitCount = 0;
-                    for (let i = 0; i < formatted.length; i++) {
-                      if (/[\d+]/.test(formatted[i])) digitCount++;
-                      if (digitCount >= rawBefore) { newPos = i + 1; break; }
-                    }
-                    if (rawBefore === 0) newPos = 0;
-                    if (digitCount < rawBefore) newPos = formatted.length;
-                    input.setSelectionRange(newPos, newPos);
-                  });
-                }
-              }}
-              placeholder={t("quickRegistration.phonePlaceholder")}
-              required
-              disabled={loading}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="briefReason">{t("quickRegistration.briefReason")}</Label>
-            <Textarea
-              id="briefReason"
-              value={formData.briefReason}
-              onChange={(e) =>
-                setFormData({ ...formData, briefReason: e.target.value })
-              }
-              placeholder={t("quickRegistration.briefReasonPlaceholder")}
-              rows={2}
-              disabled={loading}
-            />
-          </div>
-
-          <div className="flex items-center space-x-2 pt-2 pb-2">
-            <Checkbox
-              id="addFirstMember"
-              checked={formData.addFirstMember}
-              onCheckedChange={(checked) =>
-                setFormData({ ...formData, addFirstMember: checked as boolean })
-              }
-              disabled={loading}
-            />
-            <Label
-              htmlFor="addFirstMember"
-              className="text-sm font-normal cursor-pointer"
+              error={getFieldError("familyName")}
             >
-              {t("quickRegistration.addFirstMember")}
-            </Label>
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  value={formData.familyName}
+                  onChange={(e) =>
+                    setFormData({ ...formData, familyName: e.target.value })
+                  }
+                  onBlur={() => handleBlur("familyName")}
+                  placeholder={t("quickRegistration.familyNamePlaceholder") || "e.g. Al-Mansoor Family"}
+                  disabled={loading}
+                  className="h-11 sm:h-10 transition-[border-color,box-shadow] duration-150 ease-out focus-visible:ring-2"
+                />
+              )}
+            </AccessibleFormField>
+
+            <AccessibleFormField
+              id="quickPhoneNumber"
+              label={t("quickRegistration.phoneNumber") || "Primary Phone"}
+              required
+              helperText="Ethiopian mobile or landline (+251 9... / 09...)"
+              error={getFieldError("phoneNumber")}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  ref={phoneRef}
+                  type="tel"
+                  inputMode="tel"
+                  value={formData.phoneNumber}
+                  onChange={(e) =>
+                    handlePhoneChangeWithCursor(e.target, (formatted) =>
+                      setFormData({ ...formData, phoneNumber: formatted })
+                    )
+                  }
+                  onBlur={() => handleBlur("phoneNumber")}
+                  placeholder={t("quickRegistration.phonePlaceholder") || "+251 91 123 4567"}
+                  disabled={loading}
+                  className="h-11 sm:h-10 transition-[border-color,box-shadow] duration-150 ease-out focus-visible:ring-2 font-mono text-sm"
+                />
+              )}
+            </AccessibleFormField>
+
+            <AccessibleFormField
+              id="quickBriefReason"
+              label={briefReasonLabel}
+              optionalLabel="Optional"
+              className="sm:col-span-2"
+            >
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  value={formData.briefReason}
+                  onChange={(e) =>
+                    setFormData({ ...formData, briefReason: e.target.value })
+                  }
+                  placeholder={
+                    t("quickRegistration.briefReasonPlaceholder") ||
+                    "Why is this family urgently registering?"
+                  }
+                  rows={3}
+                  disabled={loading}
+                  className="min-h-[84px] resize-y"
+                />
+              )}
+            </AccessibleFormField>
+
+            <label
+              htmlFor="addFirstMemberCheck"
+              className={cn(
+                "sm:col-span-2 flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer select-none min-h-[48px] transition-[background-color,border-color] duration-150 ease-out",
+                formData.addFirstMember
+                  ? "border-primary/40 bg-primary/10 text-foreground"
+                  : "border-border/60 bg-background/50 dark:bg-white/[0.03] text-muted-foreground hover:bg-muted/35"
+              )}
+            >
+              <Checkbox
+                id="addFirstMemberCheck"
+                checked={formData.addFirstMember}
+                onCheckedChange={(checked) =>
+                  setFormData({ ...formData, addFirstMember: Boolean(checked) })
+                }
+                disabled={loading}
+                className="h-4 w-4 rounded-[4px]"
+              />
+              <span className="text-xs sm:text-sm font-medium text-foreground/90 leading-snug">
+                {t("quickRegistration.addFirstMember") || "Proceed to add first member immediately after save"}
+              </span>
+            </label>
           </div>
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={loading}>
-              {t("quickRegistration.cancel")}
+          {/* Action Buttons */}
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-3.5 border-t border-border/50">
+            <Button
+              type="button"
+              variant="plain"
+              onClick={() => requestSafeClose(onClose)}
+              disabled={loading}
+              className="form-btn-cancel w-full sm:w-auto h-11 sm:h-9 px-4 rounded-xl text-sm font-medium"
+            >
+              {t("quickRegistration.cancel") || "Cancel"}
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button
+              type="submit"
+              variant="plain"
+              disabled={loading}
+              className="form-btn-primary w-full sm:w-auto min-w-[160px] h-11 sm:h-9 px-5 rounded-xl text-sm font-semibold"
+            >
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t("quickRegistration.registering")}
+                  {t("quickRegistration.registering") || "Registering..."}
                 </>
               ) : (
                 <>
-                  <Zap className="mr-2 h-4 w-4" />
-                  {t("quickRegistration.quickRegister")}
+                  <Zap className="mr-2 h-4 w-4 text-current" />
+                  {t("quickRegistration.quickRegister") || "Register"}
                 </>
               )}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </ResponsiveModal>
+
+      {/* Discard confirmation dialog */}
+      <UnsavedChangesDialog
+        open={showConfirmModal}
+        title="Discard quick registration?"
+        description="You have entered information in this registration intake. Discarding will clear these details."
+        confirmLabel="Discard & Close"
+        cancelLabel="Continue Editing"
+        onConfirm={confirmDiscard}
+        onCancel={cancelDiscard}
+      />
+    </>
   );
 };
 

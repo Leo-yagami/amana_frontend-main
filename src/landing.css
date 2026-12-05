@@ -1,0 +1,121 @@
+/* ==========================================================================
+   AWWWARDS SOTD ART DIRECTION: "FIELD TELEMETRY & EDITORIAL SCROLLYTELLING"
+   References: Inversa (Exo Ape) · Social Impact Capital · charity: water
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap');
+
+/* Scoped to Landing Page (:root.landing-theme, :root:has(.landing-theme), and .landing-theme)
+   This ensures landing page components in Index1 use these tokens while preserving index.css for the rest of the app */
+:root.landing-theme,
+:root:has(.landing-theme),
+.landing-theme {
+  /* Warm Archival Field-Paper Light Mode (keeps HeroSection9 parseHsl intact) */
+  --background: 42 24% 95%;         /* #F6F4EE Warm Editorial Alabaster */
+  --foreground: 160 28% 8%;         /* #0E1A16 Deep Forest Ink */
+  --card: 40 20% 92%;               /* #EFECE4 Dossier Card Surface */
+  --card-foreground: 160 28% 8%;
+  --popover: 42 24% 95%;
+  --popover-foreground: 160 28% 8%;
+  --primary: 162 78% 32%;           /* #12916B Deep Field Emerald */
+  --primary-foreground: 42 24% 97%;
+  --secondary: 40 16% 87%;
+  --secondary-foreground: 160 28% 12%;
+  --muted: 40 15% 88%;
+  --muted-foreground: 160 12% 38%;
+  --accent: 32 92% 48%;             /* #EB820A Human-Care Amber */
+  --accent-foreground: 160 28% 8%;
+  --info: 188 78% 38%;              /* Used by HeroSection9 light-mode WebGL shader */
+  --border: 160 16% 15% / 0.12;
+  --ring: 162 78% 32%;
+  --radius: 0.75rem;
+}
+
+.dark.landing-theme,
+.dark:has(.landing-theme),
+.dark .landing-theme,
+.landing-theme.dark,
+:root.dark.landing-theme,
+:root.dark:has(.landing-theme) {
+  /* Inversa / Exo Ape Obsidian Field-Telemetry Dark Mode */
+  --background: 156 26% 4%;         /* #070D0B Obsidian Forest Canvas */
+  --foreground: 150 18% 95%;        /* #F0F5F2 Crisp Alabaster */
+  --card: 158 22% 7%;               /* #0E1613 Elevated Dossier Surface */
+  --card-foreground: 150 18% 95%;
+  --popover: 158 24% 6%;
+  --popover-foreground: 150 18% 95%;
+  --primary: 162 76% 52%;           /* #27E0A3 Luminous Dispatch Emerald */
+  --primary-foreground: 156 30% 5%;
+  --secondary: 158 18% 11%;
+  --secondary-foreground: 150 18% 92%;
+  --muted: 158 16% 11%;
+  --muted-foreground: 155 10% 58%;  /* #899E96 Field Telemetry Slate */
+  --accent: 36 95% 58%;             /* #F99D2A Urgent Dispatch Amber */
+  --accent-foreground: 156 30% 5%;
+  --info: 174 82% 45%;
+  --border: 150 20% 95% / 0.09;     /* Crisp 1px architectural hairline */
+  --ring: 162 76% 52%;
+}
+
+/* Architectural Hairline Grid Helpers */
+.hairline-t { border-top: 1px solid hsl(var(--border)); }
+.hairline-b { border-bottom: 1px solid hsl(var(--border)); }
+.hairline-l { border-left: 1px solid hsl(var(--border)); }
+.hairline-r { border-right: 1px solid hsl(var(--border)); }
+
+/* Subtle Editorial Serif Accent (Inversa / charity: water contrast) */
+.font-editorial {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-weight: 400;
+}
+
+/* Telemetry Monospace Readout */
+.telemetry-tag {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Luminous Glow Utility */
+.shadow-glow {
+  box-shadow: 0 0 28px -4px hsl(var(--primary) / 0.45);
+}
+
+/* Navbar curtain glass: filtering only exists while the sheet is at rest */
+.nav-glass {
+  --glass-a: 0.92;
+  background-color: hsl(var(--background) / var(--glass-a));
+  background-image: linear-gradient(180deg, hsl(0 0% 100% / 0.1), hsl(0 0% 100% / 0) 45%);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: none; /* leaving glass is instant: nothing filters while the curtain moves */
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-glass {
+    --glass-a: 0.72;
+  }
+  .nav-glass[data-glass="on"] {
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    transition: backdrop-filter 260ms cubic-bezier(0.23, 1, 0.32, 1),
+      -webkit-backdrop-filter 260ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-glass[data-glass="on"] {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .nav-glass,
+  .nav-glass[data-glass="on"] {
+    --glass-a: 0.97;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

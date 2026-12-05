@@ -15,11 +15,21 @@
 
     <meta name="twitter:card" content="summary_large_image" />
 
+    <!-- Preconnect to Vercel Blob CDN for hero editorial photography (same edge as app) -->
+    <link rel="preconnect" href="https://9wj4770bvivdgay1.public.blob.vercel-storage.com" crossorigin />
+    <!-- Preload above-the-fold hero images at highest browser priority, before React boots -->
+    <link rel="preload" as="image" href="https://9wj4770bvivdgay1.public.blob.vercel-storage.com/hero/hero-primary-portrait-XCOaLkFObwnNVjaMHY8eaHyW4JT32o.jpg" fetchpriority="high" />
+    <link rel="preload" as="image" href="https://9wj4770bvivdgay1.public.blob.vercel-storage.com/hero/hero-secondary-detail-CquDHgwDzuITo8YEDMNHpElioj9ykM.jpg" fetchpriority="high" />
 
-    <!-- Early Theme script to prevent flash of light mode -->
+    <!-- Early Theme script to prevent flash of light mode and scroll restoration jump -->
   <script>
       (function () {
         try {
+          if ('scrollRestoration' in history) {
+            history.scrollRestoration = 'manual';
+          }
+          window.scrollTo(0, 0);
+
           const theme = localStorage.getItem('theme') || 'system';
           let isDark = false;
           if (theme === 'system') {

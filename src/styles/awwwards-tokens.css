@@ -1,0 +1,333 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   AWWWARDS OBSIDIAN TOKEN SYSTEM
+   ───────────────────────────────────────────────────────────────────────────
+   Scoped under `.aww` to keep existing shadcn/index.css tokens untouched.
+   Import this file ONCE in Index2.tsx or a shared layout wrapper.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Typeface Imports (Inversa & Exo Ape Editorial Standard) ─────────────── */
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..700;1,6..72,300..700&family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ── Editorial Canvas — Inversa & Exo Ape Direction ──────────────────────── */
+.aww {
+  /* ━━ Warm Volcanic Charcoal & Espresso Surfaces ━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-bg-void:          #0A0908;   /* Deepest earth obsidian */
+  --aww-bg-base:          #11100F;   /* Primary warm canvas */
+  --aww-bg-elevated:      #191816;   /* Documentary card surfaces */
+  --aww-bg-surface:       #22201D;   /* Interactive hover states */
+  --aww-bg-overlay:       #2A2724;   /* Drawers & overlays */
+
+  /* ━━ Subtle Earth Hairlines ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-border-hairline:  rgba(245, 242, 236, 0.07);
+  --aww-border-subtle:    rgba(245, 242, 236, 0.12);
+  --aww-border-default:   rgba(245, 242, 236, 0.18);
+  --aww-border-strong:    rgba(245, 242, 236, 0.28);
+  --aww-border-active:    rgba(217, 119, 54, 0.45);
+
+  /* ━━ Warm Ethiopian Sunset Amber & Raw Terracotta ━━━━━━━━━━━━━━━━━━━ */
+  --aww-accent:           #D97736;   /* Warm sun amber (Inversa-style warmth) */
+  --aww-accent-bright:    #E89552;   /* Sunlight glow */
+  --aww-accent-dim:       #B85C20;   /* Raw terracotta */
+  --aww-accent-terracotta:#C45B2B;   /* Earth terracotta */
+  --aww-accent-acacia:    #4A7C59;   /* Subtle life / verified green */
+  --aww-accent-glow:      rgba(217, 119, 54, 0.18);
+  --aww-accent-glow-strong: rgba(217, 119, 54, 0.35);
+
+  /* ━━ Signal Colors ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-amber:            #E5A158;
+  --aww-amber-dim:        #C67C2F;
+  --aww-red:              #D9534F;
+  --aww-blue:             #5B8FB9;
+
+  /* ━━ Warm Parchment & Ivory Typography ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-text-primary:     #F5F2EC;   /* Warm bone ivory */
+  --aww-text-secondary:   #C8C2B7;   /* Soft warm gray */
+  --aww-text-tertiary:    #8C867B;   /* Subdued captions & footnotes */
+  --aww-text-ghost:       #5C574F;   /* Subtle indicators */
+  --aww-text-inverse:     #0A0908;   /* Contrast dark */
+
+  /* ━━ Typography — Font Stacks (Exo Ape & Inversa Pairings) ━━━━━━━━━━━ */
+  --aww-font-serif:       'Newsreader', Georgia, serif;
+  --aww-font-display:     'Plus Jakarta Sans', system-ui, sans-serif;
+  --aww-font-body:        'Plus Jakarta Sans', system-ui, sans-serif;
+  --aww-font-mono:        'JetBrains Mono', monospace;
+
+  /* ━━ Typography — Fluid Scale (clamp) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+     Pattern: clamp(mobile-min, preferred-vw, desktop-max)
+     Based on a 1.2 (minor-third) modular scale                          */
+  --aww-text-xs:          clamp(0.6875rem, 0.65rem + 0.12vw, 0.75rem);      /* 11-12px */
+  --aww-text-sm:          clamp(0.8125rem, 0.77rem + 0.15vw, 0.875rem);     /* 13-14px */
+  --aww-text-base:        clamp(0.9375rem, 0.88rem + 0.2vw, 1rem);          /* 15-16px */
+  --aww-text-lg:          clamp(1.0625rem, 0.98rem + 0.3vw, 1.175rem);      /* 17-18.8px */
+  --aww-text-xl:          clamp(1.25rem, 1.1rem + 0.5vw, 1.5rem);           /* 20-24px */
+  --aww-text-2xl:         clamp(1.5rem, 1.2rem + 1vw, 2rem);                /* 24-32px */
+  --aww-text-3xl:         clamp(1.875rem, 1.4rem + 1.5vw, 2.75rem);         /* 30-44px */
+  --aww-text-4xl:         clamp(2.25rem, 1.5rem + 2.5vw, 3.75rem);          /* 36-60px */
+  --aww-text-5xl:         clamp(2.75rem, 1.6rem + 3.5vw, 5rem);             /* 44-80px */
+  --aww-text-6xl:         clamp(3.25rem, 1.5rem + 5vw, 7rem);               /* 52-112px */
+  --aww-text-hero:        clamp(3.5rem, 1.2rem + 7vw, 9rem);                /* 56-144px */
+
+  /* ━━ Line Heights ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-leading-none:     1;
+  --aww-leading-tight:    1.1;
+  --aww-leading-snug:     1.2;
+  --aww-leading-normal:   1.5;
+  --aww-leading-relaxed:  1.65;
+
+  /* ━━ Letter Spacing ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-tracking-tight:   -0.03em;
+  --aww-tracking-normal:  -0.01em;
+  --aww-tracking-wide:    0.04em;
+  --aww-tracking-wider:   0.08em;
+  --aww-tracking-widest:  0.14em;
+
+  /* ━━ Spacing Scale (8px base grid) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-space-1:          0.25rem;   /* 4px */
+  --aww-space-2:          0.5rem;    /* 8px */
+  --aww-space-3:          0.75rem;   /* 12px */
+  --aww-space-4:          1rem;      /* 16px */
+  --aww-space-5:          1.25rem;   /* 20px */
+  --aww-space-6:          1.5rem;    /* 24px */
+  --aww-space-8:          2rem;      /* 32px */
+  --aww-space-10:         2.5rem;    /* 40px */
+  --aww-space-12:         3rem;      /* 48px */
+  --aww-space-16:         4rem;      /* 64px */
+  --aww-space-20:         5rem;      /* 80px */
+  --aww-space-24:         6rem;      /* 96px */
+  --aww-space-32:         8rem;      /* 128px */
+  --aww-space-40:         10rem;     /* 160px */
+
+  /* ━━ Section Padding (fluid) ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-section-py:       clamp(4rem, 3rem + 5vw, 10rem);     /* 64-160px */
+  --aww-section-px:       clamp(1.25rem, 0.5rem + 3vw, 5rem); /* 20-80px */
+
+  /* ━━ Layout ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-max-width:        1440px;
+  --aww-content-width:    1200px;
+  --aww-narrow-width:     800px;
+
+  /* ━━ Radius ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-radius-xs:        2px;
+  --aww-radius-sm:        4px;
+  --aww-radius-md:        8px;
+  --aww-radius-lg:        12px;
+  --aww-radius-xl:        16px;
+  --aww-radius-full:      9999px;
+
+  /* ━━ Transitions ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-ease-out-expo:    cubic-bezier(0.16, 1, 0.3, 1);
+  --aww-ease-out-quart:   cubic-bezier(0.25, 1, 0.5, 1);
+  --aww-ease-in-out:      cubic-bezier(0.65, 0, 0.35, 1);
+  --aww-duration-fast:    150ms;
+  --aww-duration-normal:  300ms;
+  --aww-duration-slow:    500ms;
+  --aww-duration-glacial:  800ms;
+
+  /* ━━ Z-Index Scale ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  --aww-z-base:           0;
+  --aww-z-above:          10;
+  --aww-z-sticky:         100;
+  --aww-z-overlay:        200;
+  --aww-z-modal:          300;
+  --aww-z-nav:            400;
+  --aww-z-toast:          500;
+
+  /* ━━ Apply base styles ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
+  color: var(--aww-text-primary);
+  background-color: var(--aww-bg-base);
+  font-family: var(--aww-font-body);
+  font-size: var(--aww-text-base);
+  line-height: var(--aww-leading-normal);
+  letter-spacing: var(--aww-tracking-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "rlig" 1, "calt" 1;
+}
+
+/* ── Utility Classes ───────────────────────────────────────────────────── */
+
+/* Section container */
+.aww-section {
+  width: 100%;
+  max-width: var(--aww-max-width);
+  margin-inline: auto;
+  padding-block: var(--aww-section-py);
+  padding-inline: var(--aww-section-px);
+}
+
+.aww-section--full {
+  max-width: none;
+  padding-inline: 0;
+}
+
+.aww-section--narrow {
+  max-width: var(--aww-narrow-width);
+}
+
+/* Hairline borders */
+.aww-hairline {
+  border-color: var(--aww-border-hairline);
+}
+
+.aww-hairline-b {
+  border-bottom: 1px solid var(--aww-border-hairline);
+}
+
+.aww-hairline-t {
+  border-top: 1px solid var(--aww-border-hairline);
+}
+
+.aww-hairline-l {
+  border-left: 1px solid var(--aww-border-hairline);
+}
+
+.aww-hairline-r {
+  border-right: 1px solid var(--aww-border-hairline);
+}
+
+/* Kicker / overline pattern */
+.aww-kicker {
+  font-family: var(--aww-font-mono);
+  font-size: var(--aww-text-xs);
+  font-weight: 500;
+  letter-spacing: var(--aww-tracking-widest);
+  text-transform: uppercase;
+  color: var(--aww-accent);
+  line-height: var(--aww-leading-none);
+}
+
+/* Headline utility */
+.aww-headline {
+  font-family: var(--aww-font-display);
+  font-weight: 600;
+  line-height: var(--aww-leading-tight);
+  letter-spacing: var(--aww-tracking-tight);
+  color: var(--aww-text-primary);
+}
+
+/* Editorial Serif (Exo Ape & Inversa Signature) */
+.aww-serif {
+  font-family: var(--aww-font-serif);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+}
+
+.aww-serif-italic {
+  font-family: var(--aww-font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+/* Monumental Display Headline */
+.aww-monumental {
+  font-family: var(--aww-font-serif);
+  font-size: var(--aww-text-hero);
+  line-height: 0.95;
+  letter-spacing: -0.035em;
+  font-weight: 300;
+  color: var(--aww-text-primary);
+}
+
+/* Motion Line & Word Masks for Cinematic Reveals */
+.motion-line-mask,
+.motion-word-mask {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+}
+
+.motion-line,
+.motion-word {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+/* Monospace telemetry text (used sparingly for real numbers/timestamps) */
+.aww-mono {
+  font-family: var(--aww-font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+
+/* Accent glow effect */
+.aww-glow {
+  box-shadow: 0 0 40px var(--aww-accent-glow),
+              0 0 80px var(--aww-accent-glow);
+}
+
+.aww-glow-strong {
+  box-shadow: 0 0 30px var(--aww-accent-glow-strong),
+              0 0 60px var(--aww-accent-glow),
+              0 0 120px var(--aww-accent-glow);
+}
+
+/* Warm Sunset Amber Text Gradient */
+.aww-text-gradient {
+  background: linear-gradient(135deg, var(--aww-text-primary) 30%, var(--aww-accent-bright) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.aww-text-gradient-amber {
+  background: linear-gradient(135deg, var(--aww-accent-bright) 0%, var(--aww-accent-terracotta) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Film grain texture overlay */
+.aww-noise::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  pointer-events: none;
+  z-index: 1;
+  mix-blend-mode: overlay;
+}
+
+/* ── Reduced Motion Safety ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .aww *,
+  .aww *::before,
+  .aww *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Scrollbar — Obsidian Theme ────────────────────────────────────────── */
+.aww ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.aww ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.aww ::-webkit-scrollbar-thumb {
+  background: var(--aww-border-default);
+  border-radius: var(--aww-radius-full);
+}
+
+.aww ::-webkit-scrollbar-thumb:hover {
+  background: var(--aww-border-strong);
+}
+
+.aww {
+  scrollbar-width: thin;
+  scrollbar-color: var(--aww-border-default) transparent;
+}
+
+/* ── Selection Color ───────────────────────────────────────────────────── */
+.aww ::selection {
+  background-color: rgba(16, 185, 129, 0.25);
+  color: var(--aww-text-primary);
+}

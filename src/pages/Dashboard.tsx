@@ -350,7 +350,7 @@ const Dashboard = () => {
           <div className="flex items-center gap-4">
             <Progress value={100} className="flex-1 h-2" />
             <span className="text-sm font-semibold text-primary min-w-[100px] text-right">
-              ${donor.totalAmount.toLocaleString()}
+              ${(donor.totalAmount ?? donor.totalDonated ?? 0).toLocaleString()}
             </span>
           </div>
         </div>
@@ -383,7 +383,7 @@ const Dashboard = () => {
                 <div className="flex items-center gap-4">
                   <Progress value={100} className="flex-1 h-2" />
                   <span className="text-sm font-semibold text-primary min-w-[100px] text-right">
-                    ${donor.totalAmount.toLocaleString()}
+                    ${(donor.totalAmount ?? donor.totalDonated ?? 0).toLocaleString()}
                   </span>
                 </div>
               </div>

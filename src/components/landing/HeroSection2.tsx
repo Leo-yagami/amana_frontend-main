@@ -171,7 +171,7 @@ export default function HeroSection2() {
           <div className="lg:col-span-5 xl:col-span-6 relative h-[50vh] lg:h-[75vh] w-full mt-8 lg:mt-0">
              <div ref={imageRef} className="w-full h-full relative rounded-3xl overflow-hidden opacity-0 shadow-2xl">
                 <img
-                  src="https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=1800&auto=format&fit=crop&q=80"
+                  src="https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/hero/1488521787991-ed7bbaae773c-blibOcPXSohL2szxIA7sxa994D9FM2.jpg"
                   alt={t("hero.imageAlt", "Making an impact in our community")}
                   className="w-full h-full object-cover scale-105"
                 />

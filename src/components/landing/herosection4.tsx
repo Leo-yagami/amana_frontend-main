@@ -448,7 +448,7 @@ export default function HeroSection4() {
             >
               <img
                 ref={imageRef}
-                src="https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=1800&auto=format&fit=crop&q=80"
+                src="https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/hero/1488521787991-ed7bbaae773c-blibOcPXSohL2szxIA7sxa994D9FM2.jpg"
                 alt={t("hero.imageAlt", "Making an impact in our community")}
                 className="w-full h-full object-cover select-none pointer-events-none will-change-transform"
               />

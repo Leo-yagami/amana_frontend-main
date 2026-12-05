@@ -62,7 +62,7 @@
 //   const contentRef  = useRef<HTMLDivElement>(null);
 //   const portalRef   = useRef<HTMLDivElement | null>(null);
 //   const navigate    = useNavigate();
-//   const { claim, triggerAnimations } = useAnimationCoordinator();
+//   const { claim, triggerAnimations, triggerImmediate } = useAnimationCoordinator();
 //   const navigateRef = useRef(navigate);
 //   navigateRef.current = navigate;
 //   const busyRef = useRef(false);
@@ -171,7 +171,210 @@ import { useNavigate } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { gsap } from 'gsap';
 import { useAnimationCoordinator } from '@/components/AnimationCoordinator';
-import './ViewTransition.css';
+import { useAuth } from '@/contexts/AuthContext';
+import { playToPayment } from "@/lib/paymentTransition";
+import { playSignIn } from "@/lib/authTransition";
+import {
+  shouldPlayNoveltyOnNav,
+  markPaymentTransitionSeen,
+  markDashboardTransitionSeen,
+} from "@/lib/noveltyTransitions";
+
+export const isPaymentRoute = (to: string) => /^\/(?:payment|donate)(?:[/?#]|$)/.test(to);
+export const isDashboardRoute = (to: string) => /^\/dashboard(?:[/?#]|$)/.test(to);
+export const isLoginRoute = (to: string) => /^\/(?:login|signup)(?:[/?#]|$)/.test(to);
+// Home (/) is the only landing-theme route — theme tokens differ from the rest of the app.
+const isLandingRoute = (to: string) => to === "/" || to === "";
+
+/**
+ * Classic crossfade transition for Login and post-novelty routes (payment/dashboard/logout).
+ * Uses browser View Transitions API with `html.vt-fade` (~220-280ms overlapping crossfade),
+ * resetting scroll before the new snapshot is captured, with a GSAP opacity fallback.
+ */
+export function playFadeTransition(
+  navigateAction: () => void | Promise<void>,
+  onComplete?: () => void
+): Promise<void> {
+  const reduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (reduced) {
+    return Promise.resolve(navigateAction()).then(() => {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      onComplete?.();
+    });
+  }
+
+  const root = typeof document !== "undefined" ? document.getElementById("root") : null;
+  if (root) {
+    gsap.killTweensOf(root);
+  }
+
+  if (typeof document !== "undefined" && typeof document.startViewTransition === "function") {
+    document.documentElement.classList.add("vt-fade");
+    try {
+      const transition = document.startViewTransition(() => {
+        let result: void | Promise<void>;
+        flushSync(() => {
+          result = navigateAction();
+        });
+        if (result && typeof (result as Promise<void>).then === "function") {
+          return Promise.resolve(result).then(
+            () =>
+              new Promise<void>((r) =>
+                requestAnimationFrame(() => {
+                  window.scrollTo({ top: 0, behavior: "instant" });
+                  r();
+                })
+              )
+          );
+        }
+        // Reset scroll synchronously inside the DOM update callback so the
+        // new-page snapshot captures the destination at scroll y=0 (no jump).
+        window.scrollTo({ top: 0, behavior: "instant" });
+      });
+
+      return transition.finished
+        .catch(() => undefined)
+        .finally(() => {
+          document.documentElement.classList.remove("vt-fade");
+          onComplete?.();
+        });
+    } catch {
+      document.documentElement.classList.remove("vt-fade");
+    }
+  }
+
+  // Fallback for environments without document.startViewTransition
+  if (root) {
+    return new Promise<void>((resolve) => {
+      gsap.to(root, {
+        opacity: 0,
+        duration: 0.16,
+        ease: "power2.out",
+        onComplete: () => {
+          Promise.resolve(navigateAction()).finally(() => {
+            window.scrollTo({ top: 0, behavior: "instant" });
+            gsap.to(root, {
+              opacity: 1,
+              duration: 0.22,
+              ease: "power2.in",
+              clearProps: "opacity",
+              onComplete: () => {
+                onComplete?.();
+                resolve();
+              },
+            });
+          });
+        },
+      });
+    });
+  }
+
+  return Promise.resolve(navigateAction()).then(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+    onComplete?.();
+  });
+}
+
+/**
+ * Sleek Editorial Curtain Transition (Emil Kowalski / Awwwards Standard)
+ *
+ * Sweeps an editorial curtain up from the bottom (280ms, power3.inOut),
+ * swaps the route cleanly behind the curtain, and sweeps off the top (320ms, power3.inOut),
+ * triggering the incoming page's live GSAP reveal as the curtain lifts.
+ * Eliminates frozen raster snapshots, blank flashes, and double-fades.
+ */
+export function playCurtainTransition(
+  navigateAction: () => void,
+  options?: {
+    onCovered?: () => void;
+    onReveal?: () => void;
+    onComplete?: () => void;
+  }
+): Promise<void> {
+  const reduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (reduced) {
+    navigateAction();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    options?.onCovered?.();
+    options?.onReveal?.();
+    options?.onComplete?.();
+    return Promise.resolve();
+  }
+
+  return new Promise<void>((resolve) => {
+    // Ensure clean state: remove any existing curtain
+    const oldCurtain = document.getElementById("amana-curtain");
+    if (oldCurtain) oldCurtain.remove();
+
+    const curtain = document.createElement("div");
+    curtain.id = "amana-curtain";
+    curtain.setAttribute("aria-hidden", "true");
+    curtain.className =
+      "fixed inset-0 z-[2147483640] pointer-events-auto overflow-hidden";
+    curtain.innerHTML = `
+      <div class="curtain-sheet absolute inset-0 bg-background flex flex-col justify-start" style="will-change: transform;">
+        <div class="w-full h-[2px] bg-primary/80 shadow-[0_0_12px_rgba(13,148,136,0.6)]"></div>
+      </div>
+    `;
+    document.body.appendChild(curtain);
+
+    const sheet = curtain.querySelector<HTMLElement>(".curtain-sheet");
+    if (!sheet) {
+      navigateAction();
+      window.scrollTo({ top: 0, behavior: "instant" });
+      curtain.remove();
+      options?.onReveal?.();
+      options?.onComplete?.();
+      resolve();
+      return;
+    }
+
+    gsap.set(sheet, { yPercent: 100 });
+
+    const tl = gsap.timeline({
+      onComplete: () => {
+        curtain.remove();
+        options?.onComplete?.();
+        resolve();
+      },
+    });
+
+    // Phase 1: Wipe up to cover screen (280ms)
+    tl.to(sheet, {
+      yPercent: 0,
+      duration: 0.28,
+      ease: "power3.inOut",
+    })
+      // Phase 2: Route Swap while screen is 100% covered
+      .call(() => {
+        navigateAction();
+        window.scrollTo({ top: 0, behavior: "instant" });
+        options?.onCovered?.();
+      })
+      // Phase 3: Hold 35ms to let React 18 mount DOM behind curtain
+      .to({}, { duration: 0.035 })
+      // Phase 4: Wipe up off the screen to reveal new page (320ms)
+      .to(sheet, {
+        yPercent: -100,
+        duration: 0.32,
+        ease: "power3.inOut",
+      })
+      // Fire reveal callback right as the curtain begins lifting off
+      .call(
+        () => {
+          options?.onReveal?.();
+        },
+        [],
+        "-=0.28"
+      );
+  });
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entrance Animation Runner
@@ -199,11 +402,11 @@ export function runEntranceAnimations() {
     if (type === 'up') {
       gsap.fromTo(
         el,
-        { yPercent: 12, opacity: 0 },
+        { yPercent: 8, opacity: 0 },
         {
           yPercent: 0,
           opacity: 1,
-          duration: 0.9,
+          duration: 0.38,
           ease: 'power3.out',
           delay,
           clearProps: 'transform,opacity',
@@ -219,12 +422,12 @@ export function runEntranceAnimations() {
 
       gsap.fromTo(
         targets,
-        { yPercent: 105 },
+        { yPercent: 100 },
         {
           yPercent: 0,
-          duration: 0.85,
+          duration: 0.4,
           ease: 'power3.out',
-          stagger: 0.07,
+          stagger: 0.04,
           delay,
           clearProps: 'transform',
         }
@@ -237,7 +440,7 @@ export function runEntranceAnimations() {
         { opacity: 0 },
         {
           opacity: 1,
-          duration: 0.7,
+          duration: 0.3,
           ease: 'power2.out',
           delay,
           clearProps: 'opacity',
@@ -279,6 +482,8 @@ interface TransitionLinkProps {
   className?: string;
   onClick?: () => void;
   onTransitionStart?: () => void;
+  /** Runs once, while the screen is fully covered, in the same commit as the route swap. */
+  onCovered?: () => void;
 }
 
 export const TransitionLink = ({
@@ -287,85 +492,131 @@ export const TransitionLink = ({
   className,
   onClick,
   onTransitionStart,
+  onCovered,
 }: TransitionLinkProps) => {
   const navigate = useNavigate();
-  const { claim, triggerAnimations } = useAnimationCoordinator();
+  const { isAuthenticated } = useAuth();
+  const { claim, triggerAnimations, triggerImmediate } = useAnimationCoordinator();
+
+  const isPayment = isPaymentRoute(to);
+  const isDashboard = isDashboardRoute(to);
+  const isLogin = isLoginRoute(to);
+
+  // If unauthenticated, clicking either dashboard or donate routes cleanly to login with redirectTo param
+  const effectiveTo =
+    !isAuthenticated && (isPayment || isDashboard)
+      ? `/login?redirectTo=${encodeURIComponent(to)}`
+      : to;
+
+  const swapRoute = useCallback(
+    (path: string) => {
+      flushSync(() => {
+        onCovered?.();
+        navigate(path);
+      });
+      // Scroll reset + theme swap happen while covered, before anything is revealed.
+      window.scrollTo({ top: 0, behavior: "instant" });
+      document.documentElement.classList.toggle("landing-theme", isLandingRoute(path));
+    },
+    [navigate, onCovered]
+  );
 
   const handleClick = useCallback(
     (e: React.MouseEvent<HTMLAnchorElement>) => {
-      // Preserve browser-native behaviour for modifier-key clicks
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
       e.preventDefault();
       onClick?.();
       onTransitionStart?.();
 
-      // Prevent AnimationCoordinator auto-fade on the new page
-      claim();
-
-      // ── Fallback: no View Transitions API support ──
-      if (!document.startViewTransition) {
-        navigate(to);
-        window.scrollTo(0, 0);
-        requestAnimationFrame(() => {
-          runEntranceAnimations();
-          triggerAnimations('reveal');
-        });
+      // 1. Login-bound (unauthenticated dashboard/donate, or direct login/signup)
+      if ((!isAuthenticated && (isPayment || isDashboard)) || isLogin) {
+        void playFadeTransition(() => swapRoute(effectiveTo));
         return;
       }
 
-      const WIPE_DURATION_MS = 1500; // must match animation-duration in ViewTransition.css
-// Fire reveal at 60% through the wipe so text animates AS the page sweeps in.
-// Too early = text visible before page; too late = text pops on an already-visible page.
-const REVEAL_OFFSET_MS = WIPE_DURATION_MS * 0.60; // 900ms
+      // 2. Payment
+      if (isPayment) {
+        if (shouldPlayNoveltyOnNav("payment")) {
+          markPaymentTransitionSeen();
+          claim();
+          void playToPayment(() => swapRoute(to), {
+            onOpen: () => {
+              runEntranceAnimations();
+              triggerAnimations("reveal");
+            },
+          });
+        } else {
+          void playFadeTransition(() => swapRoute(to));
+        }
+        return;
+      }
 
-      // ── View Transition ──
-      const transition = document.startViewTransition(() => {
-        /*
-          flushSync is critical here. Without it, React 18's concurrent renderer
-          batches the state update and the View Transitions API captures a stale
-          DOM snapshot for the "new" view, resulting in no visible change.
-        */
-        flushSync(() => navigate(to));
+      // 3. Dashboard
+      if (isDashboard) {
+        if (shouldPlayNoveltyOnNav("dashboard")) {
+          markDashboardTransitionSeen();
+          void playSignIn(() => swapRoute(to));
+        } else {
+          void playFadeTransition(() => swapRoute(to));
+        }
+        return;
+      }
+
+      // 4. Standard content routes
+      claim(7000);
+
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const root = document.getElementById("root");
+      if (reduced || !root) {
+        swapRoute(to);
+        runEntranceAnimations();
+        triggerImmediate();
+        return;
+      }
+
+      // ~1 frame instead of 80ms of blank screen; entrance + fade-in still share one tick.
+      const HOLD = 0.016;
+
+      gsap.killTweensOf(root);
+      gsap.to(root, {
+        opacity: 0,
+        duration: 0.1,
+        ease: "power2.out",
+        onComplete: () => {
+          swapRoute(to);
+          gsap.delayedCall(HOLD, () => {
+            runEntranceAnimations();
+            triggerImmediate();
+          });
+          gsap.to(root, {
+            opacity: 1,
+            duration: 0.22,
+            ease: "power2.out",
+            clearProps: "opacity",
+            delay: HOLD,
+          });
+        },
       });
-
-      /*
-        Reset scroll the moment the new DOM is painted but before the wipe
-        animation begins — this prevents a flash of the wrong scroll position
-        bleeding through the clip-path during the reveal.
-      */
-      // transition.ready.then(() => {
-      //   window.scrollTo({ top: 0, behavior: 'instant' });
-      // });
-
-      // Reset scroll the instant the new DOM is painted but before the wipe begins.
-transition.ready.then(() => {
-  window.scrollTo({ top: 0, behavior: "instant" });
-  // Schedule the reveal relative to when the wipe actually started,
-  // not when handleClick fired — avoids drift from React render time.
-  setTimeout(() => {
-    triggerAnimations("reveal");
-  }, REVEAL_OFFSET_MS);
-});
-
-      /*
-        Fire GSAP entrance animations only after the 1.5s wipe fully completes.
-        This ensures text/elements don't animate while still clipped.
-      */
-      // transition.finished.then(() => {
-      //   runEntranceAnimations();
-      //   triggerAnimations('reveal');
-      // });
-      // runEntranceAnimations targets [data-enter] elements — fire after wipe completes.
-transition.finished.then(() => {
-  runEntranceAnimations();
-});
     },
-    [to, navigate, onClick, claim, triggerAnimations]
+    [
+      to,
+      effectiveTo,
+      isAuthenticated,
+      isPayment,
+      isDashboard,
+      isLogin,
+      swapRoute,
+      onClick,
+      onTransitionStart,
+      claim,
+      triggerAnimations,
+      triggerImmediate,
+    ]
   );
 
   return (
-    <a href={to} onClick={handleClick} className={className}>
+    <a href={effectiveTo} onClick={handleClick} className={className}>
       {children}
     </a>
   );

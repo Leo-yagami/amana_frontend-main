@@ -19,7 +19,7 @@ const CampaignsSection = () => {
         donors: 328,
         daysLeft: 12,
         image:
-          "https://images.unsplash.com/photo-1594398901394-4e34939a4fd0?w=800&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1594398901394-4e34939a4fd0-5zWkkQBhRSdaKLJAbQtrjKKYWVM63n.jpg",
       },
       {
         id: 2,
@@ -31,7 +31,7 @@ const CampaignsSection = () => {
         donors: 245,
         daysLeft: 24,
         image:
-          "https://images.unsplash.com/photo-1497486751825-1233686d5d80?w=800&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1497486751825-1233686d5d80-eX9O9CjsQ83l8qD1DmgBMnnSzG9lvF.jpg",
       },
       {
         id: 3,
@@ -43,7 +43,7 @@ const CampaignsSection = () => {
         donors: 512,
         daysLeft: 8,
         image:
-          "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=800&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1576091160550-2173dba999ef-YOyDVSvKbyJtjXkdVPpEjNHOZBJA96.jpg",
       },
     ],
     []

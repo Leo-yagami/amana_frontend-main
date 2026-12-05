@@ -25,7 +25,7 @@ const STORIES: Story[] = [
     roleKey: "story.amara.role",
     roleFallback: "Kenya — Education Programme",
     avatar:
-      "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=200&auto=format&fit=crop&q=80",
+      "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/misc/1531123897727-8f129e1688ce-VoaSptSsPluCWFGpGnIwmgEdorp82h.jpg",
   },
   {
     quoteKey: "story.rahman.quote",
@@ -35,7 +35,7 @@ const STORIES: Story[] = [
     roleKey: "story.rahman.role",
     roleFallback: "Bangladesh — Emergency Relief",
     avatar:
-      "https://images.unsplash.com/photo-1609220136736-443140cffec6?w=200&auto=format&fit=crop&q=80",
+      "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/stories/1609220136736-443140cffec6-LDlfSyJtL0TNduxg9hODlubLALCbxR.jpg",
   },
   {
     quoteKey: "story.maya.quote",
@@ -45,7 +45,7 @@ const STORIES: Story[] = [
     roleKey: "story.maya.role",
     roleFallback: "Nepal — Healthcare Programme",
     avatar:
-      "https://images.unsplash.com/photo-1516627145497-ae6968895b74?w=200&auto=format&fit=crop&q=80",
+      "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/stories/1516627145497-ae6968895b74-Rg8KLJoIWE7dqvwLGjCKiZoKg0zTtO.jpg",
   },
 ];
 
@@ -89,6 +89,22 @@ export default function StoriesSection() {
           fastScrollEnd: true,
           preventOverlaps: true,
           invalidateOnRefresh: true,
+          onEnter: () =>
+            window.dispatchEvent(
+              new CustomEvent("force-hide-nav", { detail: { hidden: true } })
+            ),
+          onLeave: () =>
+            window.dispatchEvent(
+              new CustomEvent("force-hide-nav", { detail: { hidden: false } })
+            ),
+          onEnterBack: () =>
+            window.dispatchEvent(
+              new CustomEvent("force-hide-nav", { detail: { hidden: true } })
+            ),
+          onLeaveBack: () =>
+            window.dispatchEvent(
+              new CustomEvent("force-hide-nav", { detail: { hidden: false } })
+            ),
           onUpdate: (self) => {
             const idx = Math.min(
               Math.floor(self.progress * (total - 1) + 0.5),
@@ -150,6 +166,9 @@ export default function StoriesSection() {
 
       return () => {
         resizeObserver.disconnect();
+        window.dispatchEvent(
+          new CustomEvent("force-hide-nav", { detail: { hidden: false } })
+        );
       };
     },
     { scope: sectionRef }

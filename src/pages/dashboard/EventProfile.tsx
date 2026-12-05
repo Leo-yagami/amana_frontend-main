@@ -29,6 +29,7 @@ import {
 import { toast } from "sonner";
 import { eventApi, donationApi } from "@/services/api.service";
 import { Event, Donation } from "@/types/api";
+import { getEffectiveEventStatus } from "@/utils/eventStatus";
 import EventFormModal from "./components/EventFormModal";
 import RecordEventSupportModal from "./components/RecordEventSupportModal";
 import {

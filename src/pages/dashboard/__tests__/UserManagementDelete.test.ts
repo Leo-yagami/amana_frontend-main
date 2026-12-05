@@ -118,4 +118,113 @@ describe("Emil Kowalski Hold-to-Delete Progress Math", () => {
     const progress = calculateProgress(2500);
     expect(progress).toBe(100);
   });
+
+  it("formats countdown seconds smoothly with 1 decimal place", () => {
+    function formatCountdown(progress: number): string {
+      return `${Math.max(0, 2 - (progress / 100) * 2).toFixed(1)}s`;
+    }
+    expect(formatCountdown(0)).toBe("2.0s");
+    expect(formatCountdown(50)).toBe("1.0s");
+    expect(formatCountdown(75)).toBe("0.5s");
+    expect(formatCountdown(100)).toBe("0.0s");
+  });
+});
+
+describe("Hold-to-Delete Synchronous State Machine & Pointer Capture Simulation", () => {
+  const HOLD_DURATION_MS = 2000;
+
+  class HoldStateMachine {
+    progress = 0;
+    isHolding = false;
+    hasTriggered = false;
+    startTime: number | null = null;
+    isPointerCaptured = false;
+    onConfirmCalled = 0;
+
+    pointerDown(time: number) {
+      if (this.hasTriggered) return;
+      this.isPointerCaptured = true;
+      this.isHolding = true;
+      this.hasTriggered = false;
+      this.startTime = time;
+    }
+
+    tick(currentTime: number) {
+      if (!this.startTime || this.hasTriggered) return;
+      const elapsed = currentTime - this.startTime;
+      this.progress = Math.min((elapsed / HOLD_DURATION_MS) * 100, 100);
+      if (this.progress >= 100) {
+        this.hasTriggered = true;
+        this.isHolding = false;
+        this.startTime = null;
+        this.onConfirmCalled++;
+      }
+    }
+
+    pointerLeave() {
+      // If pointer is captured, leave event does not cancel
+      if (this.isPointerCaptured) return;
+      this.cancel();
+    }
+
+    pointerUp() {
+      this.isPointerCaptured = false;
+      if (this.hasTriggered) return; // Do NOT cancel if already triggered
+      this.cancel();
+    }
+
+    cancel() {
+      this.startTime = null;
+      this.isHolding = false;
+      this.progress = 0;
+    }
+  }
+
+  it("does not abort on pointerleave when pointer is captured during hold", () => {
+    const machine = new HoldStateMachine();
+    machine.pointerDown(1000);
+    machine.tick(1500); // 500ms elapsed (25%)
+    expect(machine.progress).toBe(25);
+    expect(machine.isHolding).toBe(true);
+
+    // Minor finger / mouse twitch outside button boundary
+    machine.pointerLeave();
+    expect(machine.progress).toBe(25);
+    expect(machine.isHolding).toBe(true);
+
+    // Continue holding past 2000ms
+    machine.tick(3000); // 2000ms elapsed
+    expect(machine.progress).toBe(100);
+    expect(machine.hasTriggered).toBe(true);
+    expect(machine.onConfirmCalled).toBe(1);
+
+    // Release after trigger
+    machine.pointerUp();
+    expect(machine.progress).toBe(100); // Progress preserved at 100, not wiped to 0
+    expect(machine.onConfirmCalled).toBe(1);
+  });
+
+  it("cancels and resets progress to 0 if released prematurely before 2 seconds", () => {
+    const machine = new HoldStateMachine();
+    machine.pointerDown(1000);
+    machine.tick(1800); // 800ms elapsed (40%)
+    expect(machine.progress).toBe(40);
+    expect(machine.hasTriggered).toBe(false);
+
+    // Released early
+    machine.pointerUp();
+    expect(machine.progress).toBe(0);
+    expect(machine.isHolding).toBe(false);
+    expect(machine.onConfirmCalled).toBe(0);
+  });
+
+  it("resolves targetId whether user has _id or id", () => {
+    const userWithUnderscore = { _id: "mongo-123", email: "test@amana.org" } as any;
+    const userWithPlainId = { id: "plain-456", email: "test2@amana.org" } as any;
+
+    const getId = (u: any) => u._id || u.id;
+
+    expect(getId(userWithUnderscore)).toBe("mongo-123");
+    expect(getId(userWithPlainId)).toBe("plain-456");
+  });
 });

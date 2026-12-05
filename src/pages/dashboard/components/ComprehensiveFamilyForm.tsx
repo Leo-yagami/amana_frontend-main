@@ -60,6 +60,7 @@ import { FormSection } from "@/components/form/FormSection";
 import { FormActionsBar } from "@/components/form/FormActionsBar";
 import { OfflineBanner } from "@/components/form/OfflineBanner";
 import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { formatDraftTime } from "@/utils/draftTimeFormat";
 
 export interface BeneficiaryFormData {
   tempId: string;
@@ -493,37 +494,44 @@ export default function ComprehensiveFamilyForm() {
         ref={formRef}
         onSubmit={(e) => handleFormSubmit(e, false)}
         noValidate
-        className="space-y-6 max-w-4xl mx-auto pb-12"
+        className="space-y-6 max-w-4xl mx-auto pb-0 sm:pb-8"
       >
         {/* Offline Banner */}
         <OfflineBanner isOnline={isOnline} wasOffline={wasOffline} />
 
         {/* Draft Restore Notice if available */}
         {showRestoreBanner && draftTimestamp && (
-          <div className="flex items-center justify-between p-3 rounded-lg bg-primary/10 border border-primary/20 text-xs sm:text-sm animate-in fade-in-50 duration-200">
-            <div className="flex items-center gap-2">
-              <RotateCcw className="h-4 w-4 text-primary flex-shrink-0" />
-              <span>
-                You have a saved draft from {draftTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-primary/10 border border-primary/20 text-xs sm:text-sm animate-in fade-in-50 slide-in-from-top-1 duration-200">
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <div className="p-1.5 rounded-lg bg-primary/15 text-primary shrink-0 mt-0.5 sm:mt-0">
+                <RotateCcw className="h-4 w-4" />
+              </div>
+              <span className="leading-snug text-foreground/90">
+                You have a saved draft from{" "}
+                <span className="font-semibold text-primary">
+                  {formatDraftTime(draftTimestamp)}
+                </span>
+                .
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-end gap-2 shrink-0 w-full sm:w-auto pt-1 sm:pt-0 border-t border-primary/15 sm:border-t-0">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={dismissRestoreBanner}
-                className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                className="h-8 px-3 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-out"
               >
                 Dismiss
               </Button>
               <Button
                 type="button"
-                variant="default"
+                variant="plain"
                 size="sm"
                 onClick={restoreDraft}
-                className="h-7 text-xs"
+                className="form-btn-primary h-8 px-3.5 rounded-xl text-xs font-medium"
               >
+                <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
                 Restore Draft
               </Button>
             </div>
@@ -555,7 +563,7 @@ export default function ComprehensiveFamilyForm() {
                   onBlur={() => handleBlur("familyName")}
                   placeholder={t("familyForm.familyNamePlaceholder")}
                   disabled={loading || savingAnother}
-                  className="transition-all duration-150 focus-visible:ring-2"
+                  className="transition-[border-color,box-shadow] duration-150 ease-out focus-visible:ring-2"
                 />
               )}
             </AccessibleFormField>
@@ -583,7 +591,7 @@ export default function ComprehensiveFamilyForm() {
                   onBlur={() => handleBlur("primaryPhone")}
                   placeholder={t("familyForm.phonePlaceholder") || "+251 91 123 4567"}
                   disabled={loading || savingAnother}
-                  className="transition-all duration-150 focus-visible:ring-2 font-mono text-sm sm:text-base"
+                  className="transition-[border-color,box-shadow] duration-150 ease-out focus-visible:ring-2 font-mono text-sm sm:text-base"
                 />
               )}
             </AccessibleFormField>
@@ -660,41 +668,44 @@ export default function ComprehensiveFamilyForm() {
           </AccessibleFormField>
 
           {/* Collapsible: Living Conditions & Address (Optional Import Fields) */}
-          <div className="pt-2">
+          <div className="pt-1">
             <Collapsible
               open={isHousingOpen}
               onOpenChange={setIsHousingOpen}
-              className="rounded-xl border border-border/60 bg-muted/20 p-4 transition-all"
+              className="rounded-xl border border-border/60 bg-muted/20 overflow-hidden transition-[border-color,background-color] duration-150 ease-out"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <Home className="h-4 w-4" />
+              <CollapsibleTrigger asChild>
+                <button
+                  type="button"
+                  className="form-collapsible-trigger w-full flex items-center justify-between gap-3 p-3.5 sm:p-4 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                >
+                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
+                    <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                      <Home className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="text-xs sm:text-sm font-semibold text-foreground flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 leading-snug">
+                        <span>Living Conditions &amp; Structured Address</span>
+                        <span className="text-[11px] font-normal text-muted-foreground">(Optional)</span>
+                      </h4>
+                      <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5 leading-snug">
+                        Secondary phone, tenancy, rent, and local administrative landmarks.
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="text-xs sm:text-sm font-semibold text-foreground flex items-center gap-1.5">
-                      Living Conditions & Structured Address
-                      <span className="text-[11px] font-normal text-muted-foreground">(Optional)</span>
-                    </h4>
-                    <p className="text-[11px] text-muted-foreground">
-                      Secondary phone, tenancy, rent, and local administrative landmarks.
-                    </p>
-                  </div>
-                </div>
-                <CollapsibleTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {isHousingOpen ? "Hide" : "Show Fields"}
-                    <ChevronDown className={cn("ml-1 h-3.5 w-3.5 transition-transform duration-200", isHousingOpen && "rotate-180")} />
-                  </Button>
-                </CollapsibleTrigger>
-              </div>
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 h-8 text-xs font-medium text-muted-foreground">
+                    <span className="hidden sm:inline">{isHousingOpen ? "Hide" : "Show Fields"}</span>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                        isHousingOpen && "rotate-180"
+                      )}
+                    />
+                  </span>
+                </button>
+              </CollapsibleTrigger>
 
-              <CollapsibleContent className="pt-4 mt-3 border-t border-border/40 space-y-4">
+              <CollapsibleContent className="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-3.5 border-t border-border/40 space-y-4 animate-in fade-in-0 duration-150">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Secondary Phone */}
                   <div className="space-y-1.5">
@@ -1140,27 +1151,31 @@ export default function ComprehensiveFamilyForm() {
             <Collapsible
               open={isMemberDetailsOpen}
               onOpenChange={setIsMemberDetailsOpen}
-              className="rounded-xl border border-border/50 bg-muted/20 p-3 space-y-3"
+              className="rounded-xl border border-border/50 bg-muted/20 overflow-hidden transition-[border-color,background-color] duration-150 ease-out"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-primary" />
-                  Detailed Socio-Economic Profile (Optional)
-                </span>
-                <CollapsibleTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                  >
-                    {isMemberDetailsOpen ? "Hide Details" : "Add Details"}
-                    <ChevronDown className={cn("ml-1 h-3.5 w-3.5 transition-transform duration-200", isMemberDetailsOpen && "rotate-180")} />
-                  </Button>
-                </CollapsibleTrigger>
-              </div>
+              <CollapsibleTrigger asChild>
+                <button
+                  type="button"
+                  className="form-collapsible-trigger w-full flex items-center justify-between gap-2.5 p-3 sm:px-3.5 sm:py-3 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                >
+                  <span className="text-xs font-semibold text-muted-foreground flex items-center gap-2 min-w-0 flex-1 flex-wrap leading-snug">
+                    <User className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>Detailed Socio-Economic Profile</span>
+                    <span className="font-normal">(Optional)</span>
+                  </span>
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 h-7 text-xs font-medium text-muted-foreground">
+                    <span className="hidden sm:inline">{isMemberDetailsOpen ? "Hide Details" : "Add Details"}</span>
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                        isMemberDetailsOpen && "rotate-180"
+                      )}
+                    />
+                  </span>
+                </button>
+              </CollapsibleTrigger>
 
-              <CollapsibleContent className="space-y-3 pt-2 border-t border-border/40">
+              <CollapsibleContent className="space-y-3 px-3 pb-3 sm:px-3.5 sm:pb-3.5 pt-2.5 border-t border-border/40 animate-in fade-in-0 duration-150">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {/* Exact Age */}
                   <div className="space-y-1">
@@ -1256,8 +1271,8 @@ export default function ComprehensiveFamilyForm() {
               type="button"
               onClick={addBeneficiary}
               disabled={loading || savingAnother}
-              className="w-full sm:w-auto"
-              variant="secondary"
+              variant="plain"
+              className="form-btn-secondary w-full sm:w-auto rounded-xl h-10 sm:h-9 px-4"
             >
               <Plus className="h-4 w-4 mr-2" />
               {t("familyForm.addToFamily")}
@@ -1365,7 +1380,7 @@ export default function ComprehensiveFamilyForm() {
                         size="icon"
                         onClick={() => removeBeneficiary(ben.tempId)}
                         disabled={loading || savingAnother}
-                        className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full"
+                        className="text-muted-foreground hover:text-destructive h-8 w-8 rounded-full shrink-0 active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-out"
                         aria-label={`Remove ${ben.fullName}`}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -1408,6 +1423,11 @@ export default function ComprehensiveFamilyForm() {
             hasDraft,
             isSaving: isDraftSaving,
             lastSaved: draftTimestamp,
+            hasRequiredFields:
+              familyData.familyName.trim().length > 0 &&
+              isValidEthiopianPhone(cleanPhoneNumber(familyData.primaryPhone)) &&
+              beneficiaries.length > 0 &&
+              beneficiaries.some((b) => b.isFamilyHead),
           }}
           isSticky
         />

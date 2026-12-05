@@ -8,7 +8,7 @@ export default function SiteLayout() {
     <>
       <ScrollToTop />
       <Navbar />
-      <main className="w-full max-w-full overflow-x-hidden relative">
+      <main className="w-full max-w-full relative">
         <Outlet />
       </main>
       <Footer />

@@ -34,20 +34,15 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
   const [progress, setProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
   const [hasTriggered, setHasTriggered] = useState(false);
+  const hasTriggeredRef = useRef(false);
   const startTimeRef = useRef<number | null>(null);
   const animationFrameRef = useRef<number | null>(null);
+  const onConfirmRef = useRef(onConfirm);
   const haptics = useHaptics();
 
-  // Reset state on open/close
   useEffect(() => {
-    if (isOpen) {
-      setProgress(0);
-      setIsHolding(false);
-      setHasTriggered(false);
-    } else {
-      cancelHold();
-    }
-  }, [isOpen]);
+    onConfirmRef.current = onConfirm;
+  }, [onConfirm]);
 
   const cancelHold = useCallback(() => {
     if (animationFrameRef.current) {
@@ -59,28 +54,69 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
     setProgress(0);
   }, []);
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    if (isDeleting || hasTriggered) return;
+  // Reset state on open/close
+  useEffect(() => {
+    if (isOpen) {
+      hasTriggeredRef.current = false;
+      setHasTriggered(false);
+      setProgress(0);
+      setIsHolding(false);
+    } else {
+      cancelHold();
+    }
+    return () => {
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+    };
+  }, [isOpen, cancelHold]);
+
+  const triggerConfirm = useCallback(() => {
+    if (hasTriggeredRef.current) return;
+    hasTriggeredRef.current = true;
+    setHasTriggered(true);
+    setIsHolding(false);
+    setProgress(100);
+    startTimeRef.current = null;
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+    haptics.success();
+    try {
+      onConfirmRef.current();
+    } catch (err) {
+      console.error("Error invoking onConfirm:", err);
+    }
+  }, [haptics]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isDeleting || hasTriggeredRef.current) return;
     // Only respond to primary click
     if (e.button !== 0) return;
 
-    haptics.medium();
-    setIsHolding(true);
+    // Capture pointer so moving off button or minor finger twitch does not abort
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // In synthetic or test environments, setPointerCapture may not be present
+    }
+
+    haptics.medium?.();
+    hasTriggeredRef.current = false;
     setHasTriggered(false);
+    setIsHolding(true);
     startTimeRef.current = performance.now();
 
     const updateProgress = () => {
-      if (!startTimeRef.current) return;
+      if (!startTimeRef.current || hasTriggeredRef.current) return;
       const elapsed = performance.now() - startTimeRef.current;
       const currentProgress = Math.min((elapsed / HOLD_DURATION_MS) * 100, 100);
       setProgress(currentProgress);
 
       if (currentProgress >= 100) {
-        setHasTriggered(true);
-        setIsHolding(false);
-        startTimeRef.current = null;
-        haptics.success();
-        onConfirm();
+        triggerConfirm();
       } else {
         animationFrameRef.current = requestAnimationFrame(updateProgress);
       }
@@ -89,32 +125,43 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
     animationFrameRef.current = requestAnimationFrame(updateProgress);
   };
 
-  const handlePointerUp = () => {
-    if (hasTriggered || isDeleting) return;
+  const handlePointerUp = (e?: React.PointerEvent<HTMLButtonElement>) => {
+    if (
+      e &&
+      e.currentTarget &&
+      typeof e.currentTarget.hasPointerCapture === "function" &&
+      e.currentTarget.hasPointerCapture(e.pointerId)
+    ) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // Safe fallback
+      }
+    }
+    if (hasTriggeredRef.current || isDeleting) return;
     cancelHold();
   };
 
   // Keyboard accessibility: Allow Space/Enter hold
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Enter" || e.key === " ") {
-      if (!isHolding && !hasTriggered && !isDeleting) {
+      if (e.repeat) return; // Prevent OS keyboard auto-repeat from restarting hold
+      if (!isHolding && !hasTriggeredRef.current && !isDeleting) {
         e.preventDefault();
-        haptics.medium();
+        haptics.medium?.();
+        hasTriggeredRef.current = false;
+        setHasTriggered(false);
         setIsHolding(true);
         startTimeRef.current = performance.now();
 
         const updateProgress = () => {
-          if (!startTimeRef.current) return;
+          if (!startTimeRef.current || hasTriggeredRef.current) return;
           const elapsed = performance.now() - startTimeRef.current;
           const currentProgress = Math.min((elapsed / HOLD_DURATION_MS) * 100, 100);
           setProgress(currentProgress);
 
           if (currentProgress >= 100) {
-            setHasTriggered(true);
-            setIsHolding(false);
-            startTimeRef.current = null;
-            haptics.success();
-            onConfirm();
+            triggerConfirm();
           } else {
             animationFrameRef.current = requestAnimationFrame(updateProgress);
           }
@@ -125,9 +172,9 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
     }
   };
 
-  const handleKeyUp = (e: React.KeyboardEvent) => {
+  const handleKeyUp = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Enter" || e.key === " ") {
-      if (!hasTriggered && !isDeleting) {
+      if (!hasTriggeredRef.current && !isDeleting) {
         cancelHold();
       }
     }
@@ -138,7 +185,8 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isDeleting && onClose()}>
       <DialogContent
-        className="sm:max-w-[480px] p-6 rounded-2xl border-destructive/30 bg-card/95 backdrop-blur-2xl shadow-2xl overflow-hidden"
+        data-lenis-prevent
+        className="w-[calc(100%-2rem)] sm:max-w-[480px] p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] rounded-2xl border-destructive/30 bg-card/95 backdrop-blur-2xl shadow-2xl overflow-hidden"
         style={{ transformOrigin: "center" }}
       >
         <DialogHeader className="space-y-3">
@@ -211,10 +259,10 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
         <DialogFooter className="mt-6 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3">
           <Button
             type="button"
-            variant="outline"
+            variant="plain"
             onClick={onClose}
             disabled={isDeleting || isHolding}
-            className="rounded-xl h-10 text-xs px-4 border-border/70 hover:bg-muted/50"
+            className="form-btn-cancel rounded-xl h-10 text-xs px-4 touch-manipulation select-none"
           >
             Cancel
           </Button>
@@ -224,14 +272,21 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
             data-testid="hold-to-delete-button"
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onLostPointerCapture={handlePointerUp}
+            onPointerLeave={(e) => {
+              // Only cancel if pointer is NOT captured to this button
+              if (!e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                handlePointerUp(e);
+              }
+            }}
             onKeyDown={handleKeyDown}
             onKeyUp={handleKeyUp}
             disabled={isDeleting || hasTriggered}
-            className={`relative overflow-hidden group select-none rounded-xl h-10 px-5 font-semibold text-xs transition-all duration-200 active:scale-[0.98] outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 ${
+            className={`relative overflow-hidden group select-none touch-none rounded-xl h-10 px-5 font-semibold text-xs transition-[background-color,box-shadow,opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-[background-color,opacity] outline-none focus-visible:ring-2 focus-visible:ring-destructive focus-visible:ring-offset-2 ${
               isDeleting || hasTriggered
                 ? "bg-destructive/60 cursor-not-allowed text-white"
-                : "bg-destructive text-destructive-foreground hover:bg-destructive/90 shadow-sm"
+                : "bg-destructive text-destructive-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-destructive/90 shadow-sm"
             }`}
           >
             {/* Emil Kowalski Progress Fill Layer */}
@@ -244,7 +299,7 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
             />
 
             {/* Label and State */}
-            <span className="relative z-10 flex items-center justify-center gap-2">
+            <span className="relative z-10 flex items-center justify-center gap-2 pointer-events-none select-none">
               {isDeleting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -253,7 +308,9 @@ export const HoldToDeleteModal: React.FC<HoldToDeleteModalProps> = ({
               ) : isHolding ? (
                 <>
                   <Trash2 className="w-3.5 h-3.5 animate-pulse" />
-                  <span>Hold to confirm ({Math.round((1 - progress / 100) * 2)}s)...</span>
+                  <span>
+                    Hold to confirm ({Math.max(0, 2 - (progress / 100) * 2).toFixed(1)}s)...
+                  </span>
                 </>
               ) : (
                 <>

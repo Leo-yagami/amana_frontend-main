@@ -18,12 +18,20 @@ export default defineConfig(({ mode }) => ({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+    dedupe: ["react", "react-dom", "react-router-dom", "react-i18next", "i18next"],
+  },
+  optimizeDeps: {
+    include: ["react", "react-dom", "react-router-dom", "react-i18next", "i18next"],
   },
   server: {
     port: 8080,
     proxy: {
       '/api': {
         target: 'http://localhost:3000', // your local backend port
+        changeOrigin: true,
+      },
+      '/uploads': {
+        target: 'http://localhost:3000',
         changeOrigin: true,
       }
     }

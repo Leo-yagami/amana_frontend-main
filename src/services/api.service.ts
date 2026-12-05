@@ -325,6 +325,7 @@ import type {
   ContactDispatchPayload,
   ContactDispatchResponse,
   DonorThankYouResponse,
+  DonationReceipt,
 } from '@/types/api';
 
 // Auth API
@@ -362,101 +363,27 @@ export const authApi = {
 
   // Request password reset OTP
   forgotPassword: async (data: ForgotPasswordPayload) => {
-    try {
-      return await api.post<{ message: string }>('/auth/forgot-password', data);
-    } catch (err: any) {
-      if (err.response?.status === 404 || !err.response) {
-        console.warn(`[Amana Auth Dev Fallback] OTP for ${data.email} is: 123456`);
-        return { data: { message: 'Verification code sent (Dev Fallback: 123456)' } };
-      }
-      throw err;
-    }
+    return await api.post<{ message: string }>('/auth/forgot-password', data);
   },
 
   // Verify OTP
   verifyResetOtp: async (data: VerifyOtpPayload) => {
-    try {
-      return await api.post<{ verified: boolean }>('/auth/verify-otp', data);
-    } catch (err: any) {
-      if (err.response?.status === 404 || !err.response) {
-        if (data.otp === '123456') {
-          return { data: { verified: true } };
-        }
-        throw new Error('Invalid verification code (Dev Fallback: use 123456)');
-      }
-      throw err;
-    }
+    return await api.post<{ verified: boolean }>('/auth/verify-otp', data);
   },
 
   // Reset password using verified OTP
   resetPassword: async (data: ResetPasswordPayload) => {
-    try {
-      return await api.post<{ success: boolean; message: string }>('/auth/reset-password', data);
-    } catch (err: any) {
-      if (err.response?.status === 404 || !err.response) {
-        if (data.otp === '123456') {
-          return { data: { success: true, message: 'Password reset successfully (Dev Fallback)' } };
-        }
-        throw new Error('Invalid verification code (Dev Fallback: use 123456)');
-      }
-      throw err;
-    }
+    return await api.post<{ success: boolean; message: string }>('/auth/reset-password', data);
   },
 
   // Request signup email verification OTP
   sendSignupOtp: async (data: SendSignupOtpPayload) => {
-    try {
-      return await api.post<{ message: string }>('/auth/signup-otp', data);
-    } catch (err: any) {
-      if (err.response?.status === 404 || !err.response) {
-        console.warn(`[Amana Auth Dev Fallback] Signup OTP for ${data.email} is: 123456`);
-        return { data: { message: 'Signup verification code sent (Dev Fallback: 123456)' } };
-      }
-      throw err;
-    }
+    return await api.post<{ message: string }>('/auth/signup-otp', data);
   },
 
   // Verify signup OTP and complete account registration
   verifySignupAndRegister: async (data: VerifySignupAndRegisterPayload) => {
-    try {
-      return await api.post<AuthResponse>('/auth/verify-signup', data);
-    } catch (err: any) {
-      if (err.response?.status === 404 || !err.response) {
-        if (data.otp === '123456') {
-          try {
-            const directReg = await api.post<AuthResponse>('/auth/register', {
-              email: data.email,
-              password: data.password,
-              fullName: data.fullName,
-              ...(data.phoneNumber ? { phone: data.phoneNumber } : {}),
-            });
-            return directReg;
-          } catch (regErr: any) {
-            // In pure mock/offline environment, provide mock success response
-            if (regErr.response?.status === 404 || !regErr.response) {
-              return {
-                data: {
-                  token: 'dev-mock-jwt-token-amana-2026',
-                  user: {
-                    id: 'dev-user-1',
-                    email: data.email,
-                    fullName: data.fullName,
-                    role: 'donor',
-                    isEmailVerified: true,
-                    status: 'active',
-                    createdAt: new Date().toISOString(),
-                    updatedAt: new Date().toISOString(),
-                  },
-                },
-              } as any;
-            }
-            throw regErr;
-          }
-        }
-        throw new Error('Invalid verification code (Dev Fallback: use 123456)');
-      }
-      throw err;
-    }
+    return await api.post<AuthResponse>('/auth/verify-signup', data);
   },
 
   // Retrieve OTP code securely from a single-use token for the dedicated display page
@@ -547,7 +474,17 @@ export const beneficiaryApi = {
 };
 
 // Donor API
+export interface DonorLookupItem {
+  _id: string;
+  name: string;
+  donorCode?: string;
+  donorType?: string;
+}
+
 export const donorApi = {
+  getLookup: () =>
+    api.get<DonorLookupItem[]>('/donors/lookup'),
+
   getAll: (params?: DonorFilters) =>
     api.get<PaginatedResponse<Donor>>('/donors', { params }),
   
@@ -625,13 +562,20 @@ export const donationApi = {
   
   delete: (id: string) =>
     api.delete(`/donations/${id}`),
-  getMonth: (months: Array) =>
-    api.get(`/donations/months`, {
-      params: {months},
-      paramsSerializer: {
-        indexes: null, // important
-      },
-    })
+  // getMonth: (months: Array) =>
+  //   api.get(`/donations/months`, {
+  //     params: {months},
+  //     paramsSerializer: {
+  //       indexes: null, // important
+  //     },
+  //   })
+  getMonth: (months: string[]) =>
+  api.get(`/donations/months`, {
+    params: { months },
+    paramsSerializer: {
+      indexes: null, // important
+    },
+  }),
 };
 
 // Recurring Donation API
@@ -721,8 +665,11 @@ export const dashboardApi = {
   getRecentActivities: (params?: { limit?: number }) =>
     api.get<RecentActivity[]>('/dashboard/recent-activities', { params }),
 
-  getTrends: (params?: { range?: 'week' | 'month' }) =>
-    api.get<DashboardTrendPoint[]>('/dashboard/trends', { params }),
+  // getTrends: (params?: { range?: '1M' | '3M' | '6M' | '1Y' | 'Total' | 'week' | 'month' }) =>
+  //   api.get<Array<{ name: string; amount: number; inKind: number; monetary: number; total: number; startDate?: string }>>('/dashboard/trends', { params }),
+
+  getTrends: (params?: { range?: '1M' | '3M' | '6M' | '1Y' | 'Total' | 'week' | 'month' }) =>
+  api.get<DashboardTrendPoint[]>('/dashboard/trends', { params }),
 
   getUrgentFamilies: (params?: { limit?: number }) =>
     api.get<UrgentFamily[]>('/dashboard/urgent-families', { params }),

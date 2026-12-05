@@ -1,0 +1,986 @@
+/* ════════════════════════════════════════════════════════════════════════════
+   Dashboard shell v2 — "Seamless Boundary & Precision Icon Rail"
+   Imported by DashboardSidebar2 / DashboardHeader2 / DashboardLayout2.
+
+   Architecture
+   · .dash2-frame   master dark container (lacquer obsidian)
+   · .dash2-rail    desktop (≥768px): 56px slim rail that expands to 208px with labels
+                    (width is driven by the classes in DashboardSidebar2, animated here);
+                    below 768px it's a full drawer
+   · .dash2-screen  the floating, fully rounded content canvas
+   · One geometry source per surface: the rail's --item / --icon-box / --rail-pad, the
+     header's --sh2-ctl. Slim, expanded and drawer share the same rules and swap values.
+
+   Motion rules
+   · only transform / opacity / colour animate (glows are opacity-faded pseudo-elements,
+     not animated shadows), never `transition: all`. One exception, on purpose: the rail's
+     own width, because it makes room for the screen beside it (see .dash2-rail)
+   · press = scale(.97) everywhere: it lands in --sh2-press-ms and eases back out in
+     --sh2-release-ms; hover only under (hover: hover) and (pointer: fine)
+   · exits are faster than enters; reduced motion = fewer + gentler, not zero
+   ════════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --sh2-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sh2-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --sh2-bezel: 8px;
+  --sh2-screen-r: 24px;
+  --sh2-ink: #07080b;
+
+  /* rail width travel: DashboardSidebar2.tsx has the same number (RAIL_MS), change both */
+  --sh2-rail-ms: 240ms;
+  /* a press lands fast, the release eases back */
+  --sh2-press-ms: 90ms;
+  --sh2-release-ms: 160ms;
+}
+
+/* ── Frame (master dark container) ────────────────────────────────────────── */
+
+.dash2-frame {
+  background: var(--sh2-ink);
+  color: rgb(255 255 255 / 0.88);
+}
+
+@media (min-width: 768px) {
+  .dash2-frame {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    isolation: isolate;
+    overflow: hidden;
+    display: flex;
+    background:
+      /* subtle top sheen */
+      linear-gradient(180deg, rgb(255 255 255 / 0.04) 0%, transparent 28%),
+      /* cool ambient field behind the rail */
+      radial-gradient(400px 520px at -60px 0px, rgb(99 102 241 / 0.12), transparent 70%),
+      /* mid-rail specular accent */
+      radial-gradient(280px 380px at 80px 60%, rgb(255 255 255 / 0.03), transparent 70%),
+      var(--sh2-ink);
+  }
+}
+
+/* ── Content Screen (the floating rounded canvas) ─────────────────────────── */
+
+@media (min-width: 768px) {
+  .dash2-screen {
+    position: relative;
+    z-index: 1;
+    margin: var(--sh2-bezel) var(--sh2-bezel) var(--sh2-bezel) 0;
+    border-radius: var(--sh2-screen-r);
+    border: 1px solid rgb(255 255 255 / 0.09);
+    box-shadow:
+      0 0 0 1px rgb(0 0 0 / 0.5),
+      0 20px 48px -16px rgb(0 0 0 / 0.6);
+    overflow: hidden;
+    overflow: clip; /* clip, not hidden, so sticky children keep working */
+    isolation: isolate;
+  }
+}
+
+@media (max-width: 767px) {
+  .dash2-screen {
+    border-radius: 0;
+    margin: 0;
+  }
+}
+
+/* ── Rail ─────────────────────────────────────────────────────────────────── */
+
+.dash2-rail {
+  /* desktop geometry: 38px rows; the icon box is the row's width when slim */
+  --rail-pad: 9px;
+  --item: 38px;
+  --icon-box: 38px;
+  --icon: 19px;
+  --logo: 34px;
+  --logo-r: 10px;
+  --gap: 8px;
+  --radius: 12px;
+
+  position: relative;
+  z-index: 40;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: rgb(255 255 255 / 0.62);
+  user-select: none;
+}
+
+@media (min-width: 768px) {
+  .dash2-rail {
+    flex-shrink: 0;
+    background: transparent;
+    /* the width itself comes from the w-[56px] / w-[208px] class on the element.
+       This is the shell's one layout-bound motion (it pushes the screen beside it every frame),
+       so it is kept short, on the drawer curve, and the heavy page re-render is scheduled off it
+       (see the store note in DashboardSidebar2.tsx). */
+    transition: width var(--sh2-rail-ms) var(--sh2-ease-drawer);
+  }
+}
+
+@media (max-width: 767px) {
+  .dash2-rail {
+    /* drawer geometry: touch-sized rows with labels */
+    --rail-pad: 14px;
+    --item: 48px;
+    --icon-box: 44px;
+    --icon: 20px;
+    --logo: 40px;
+    --logo-r: 12px;
+    --gap: 4px;
+    --radius: 14px;
+
+    width: min(86vw, 20rem);
+    background: rgb(10 11 14 / 0.94);
+    -webkit-backdrop-filter: blur(28px) saturate(1.6);
+    backdrop-filter: blur(28px) saturate(1.6);
+    border-right: 1px solid rgb(255 255 255 / 0.1);
+  }
+}
+
+/* Specular touch-light on pointer move */
+.dash2-touchlight {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  top: 0;
+  height: 160px;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, rgb(255 255 255 / 0.08), transparent 70%);
+}
+
+.dash2-rail__surface {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* ── Brand ────────────────────────────────────────────────────────────────── */
+
+/* 56px of content + the bezel on desktop, so the logo shares the header's centerline.
+   overflow:hidden clips the wordmark at the rail's edge while the rail is growing/shrinking. */
+.dash2-brand-row {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  height: calc(56px + var(--sh2-bezel));
+  padding-top: var(--sh2-bezel);
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 767px) {
+  .dash2-brand-row {
+    height: 64px;
+    padding-top: 0;
+    justify-content: space-between;
+    /* the logo's side inset comes from the inner wrapper (--rail-pad); only the close button needs the right one */
+    padding-inline: 0 var(--rail-pad);
+  }
+}
+
+.dash2-brand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 12px;
+  color: #fff;
+  text-decoration: none;
+  transition: transform var(--sh2-release-ms) var(--sh2-ease-out);
+}
+.dash2-brand:active {
+  transform: scale(0.97);
+  transition-duration: var(--sh2-press-ms);
+}
+
+/* The logo mark: the landing page's diamond-and-dot, drawn by AmanaMark. There is no tile behind
+   it, because the diamond is its own container. It sits on the icon column: margin-left centres
+   it over the nav icons in the slim rail and left-aligns it with them when expanded. */
+.dash2-mark {
+  --mark-ink: #34d399; /* swap for hsl(var(--primary)) if the landing mark reads from a token */
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--logo);
+  height: var(--logo);
+  margin-left: calc((var(--icon-box) - var(--logo)) / 2);
+  color: var(--mark-ink);
+}
+.dash2-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── Rows: nav links and footer actions (one object: slim, expanded and drawer) ─ */
+
+.dash2-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--item);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: rgb(255 255 255 / 0.55);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease,
+    transform var(--sh2-release-ms) var(--sh2-ease-out);
+}
+.dash2-link:active {
+  transform: scale(0.97);
+  /* same order as the list above: colour and background keep their time, the press lands fast */
+  transition-duration: 150ms, 150ms, var(--sh2-press-ms);
+}
+.dash2-link[aria-current="page"] {
+  color: #fff;
+}
+.dash2-link__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-box);
+  height: 100%;
+}
+.dash2-link__icon svg {
+  width: var(--icon);
+  height: var(--icon);
+}
+.dash2-link--danger {
+  color: rgb(255 140 140 / 0.8);
+}
+
+/* Footer links live outside the lantern's list, so their active state is a static pebble. It is
+   drawn on a pseudo-element and faded (opacity), so Settings lights up in step with the lantern
+   fading out of the list instead of popping in beside it. */
+.dash2-link--pebble {
+  isolation: isolate;
+}
+.dash2-link--pebble::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.dash2-link--pebble[aria-current="page"]::before {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dash2-link:hover {
+    color: #fff;
+    background-color: rgb(255 255 255 / 0.08);
+  }
+  .dash2-link[aria-current="page"]:hover {
+    background-color: transparent; /* the lantern / pebble already lights it */
+  }
+  .dash2-link--danger:hover {
+    color: rgb(255 190 190);
+    background-color: rgb(255 80 80 / 0.12);
+  }
+}
+
+.dash2-focus:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 0.9);
+  outline-offset: 2px;
+}
+
+/* labels: slow in (a small delay gives the rail room to grow), fast out. Collapsed labels are
+   faded, not removed, so every icon-only link keeps its accessible name. */
+.dash2-label {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 180ms var(--sh2-ease-out) 60ms,
+    transform 180ms var(--sh2-ease-out) 60ms;
+}
+/* Opening: each label follows the one above it by a breath. --i is the row's position, set in the
+   markup; it is capped so the footer is never last by much. Closing has no cascade (see below). */
+.dash2-rail[data-collapsed="false"] .dash2-label {
+  transition-delay: calc(60ms + min(var(--i, 0), 6) * 20ms);
+}
+.dash2-link .dash2-label {
+  padding-left: 4px;
+}
+.dash2-rail[data-collapsed="true"] .dash2-label {
+  opacity: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
+  transition-duration: 90ms;
+  transition-delay: 0ms;
+}
+.dash2-wordmark {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+@media (max-width: 767px) {
+  .dash2-label {
+    font-size: 15px;
+  }
+}
+
+/* The toggle's chevron: one glyph that turns with the rail instead of two that swap. ChevronsLeft is
+   ChevronsRight turned half a revolution, so the turn is exact. On hover it leans toward where the
+   rail is about to go (the rotate comes first, so the lean flips with it). */
+.dash2-chevron {
+  transition: transform var(--sh2-rail-ms) var(--sh2-ease-drawer);
+}
+.dash2-rail[data-collapsed="false"] .dash2-chevron {
+  transform: rotate(180deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dash2-link:hover .dash2-chevron {
+    transform: translateX(1.5px);
+  }
+  .dash2-rail[data-collapsed="false"] .dash2-link:hover .dash2-chevron {
+    transform: rotate(180deg) translateX(1.5px);
+  }
+}
+
+.dash2-hair {
+  height: 1px;
+  margin: 0 4px 8px;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.12), transparent);
+}
+
+/* ── The Gliding Lantern (active pebble) ──────────────────────────────────── */
+
+.dash2-lantern {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  /* A small layer that holds a blurred ember: promoting it up front means the first glide after
+     idle doesn't have to build and paint it on the very frame a page starts mounting. */
+  will-change: transform;
+  /* the glide itself: JS only writes `transform: translate3d(0, Ypx, 0)` and this carries it
+     there on the compositor. Interruptible by nature: a new target retargets from the current spot.
+     The duration (--glide) is set per glide from the distance, 220-300ms. */
+  transition:
+    opacity 200ms ease,
+    transform var(--glide, 260ms) var(--sh2-ease-drawer);
+}
+/* first placement, resize, drawer <-> rail, coming back from Settings: arrive without travelling */
+.dash2-lantern[data-glide="false"] {
+  transition: opacity 200ms ease;
+}
+.dash2-lantern[data-show="true"] {
+  opacity: 1;
+}
+
+.dash2-lantern__ember {
+  position: absolute;
+  inset: 4px calc(var(--rail-pad) - 3px);
+  border-radius: var(--radius);
+  background: var(--gradient-hero, hsl(var(--primary)));
+  opacity: 0.22;
+  filter: blur(10px);
+}
+
+.dash2-lantern__pebble {
+  position: absolute;
+  inset: 0 var(--rail-pad);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    0 4px 14px -4px rgb(0 0 0 / 0.7);
+}
+
+/* ── Tooltip (flyout label for the slim rail) ─────────────────────────────── */
+/* Two layers. The outer box only travels: JS writes its position as a transform, and once a tip is
+   open the next row's tip rides over (data-glide) instead of re-appearing. The bubble inside does the
+   appearing. First one waits (JS), the rest are instant; exits are quicker than enters. */
+
+.dash2-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100000;
+  pointer-events: none;
+}
+.dash2-tip[data-glide="true"] {
+  transition: transform 120ms var(--sh2-ease-out);
+}
+
+.dash2-tip__bubble {
+  display: flex;
+  align-items: center;
+  height: 28px; /* even, so the -50% centring lands on whole pixels */
+  padding: 0 12px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 8px;
+  background: rgb(15 16 20 / 0.95);
+  box-shadow:
+    0 10px 25px -5px rgb(0 0 0 / 0.6),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  /* grows out of the rail edge it points at: origin on the left, a small slide from the rail */
+  transform: translate(-4px, -50%) scale(0.96);
+  transform-origin: left center;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition:
+    opacity 90ms var(--sh2-ease-out),
+    transform 90ms var(--sh2-ease-out);
+}
+.dash2-tip[data-open="true"] .dash2-tip__bubble {
+  opacity: 1;
+  transform: translate(0, -50%) scale(1);
+  transition-duration: 140ms;
+}
+
+/* Universal orb / avatar constraints: always a perfect circle */
+.dash-orb,
+.dash2-orb {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  overflow: hidden !important;
+  border-radius: 9999px !important;
+  box-sizing: border-box;
+  transition: transform 200ms var(--sh2-ease-out);
+}
+
+.dash-orb img,
+.dash2-orb img {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 9999px !important;
+  object-fit: cover !important;
+  transition: transform 220ms var(--sh2-ease-out);
+}
+
+.dash2-orb::after,
+.dash-orb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px !important;
+  pointer-events: none;
+  background: radial-gradient(60% 45% at 32% 22%, rgb(255 255 255 / 0.4), transparent 70%);
+  box-shadow:
+    inset 0 -3px 6px rgb(0 0 0 / 0.2),
+    inset 0 0 0 1px rgb(255 255 255 / 0.25);
+  transition: opacity 180ms ease;
+}
+.dash-orb[data-photo="true"]::after,
+.dash2-orb[data-photo="true"]::after {
+  opacity: 0.35;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────── */
+/* Side padding is 32px from 768px up: that's where the Families page starts its content
+   (measured from the screenshots), and the old header used the same gutter. If a page
+   uses a different gutter, change it on that page, not here. */
+
+.dash2-header {
+  /* one control size for the whole strip; coarse pointers get 40px hit targets */
+  --sh2-ctl: 36px;
+
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding-inline: 16px;
+  color: inherit;
+  background: transparent;
+}
+
+@media (min-width: 768px) {
+  .dash2-header {
+    padding-inline: 32px;
+  }
+}
+
+@media (pointer: coarse) {
+  .dash2-header {
+    --sh2-ctl: 40px;
+  }
+}
+
+/* Hairline + soft shadow appear once content is clipped at the edge (opacity only) */
+.dash2-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  box-shadow: 0 14px 24px -14px color-mix(in srgb, currentColor 18%, transparent);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.dash2-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, currentColor 10%, transparent) 12%,
+    color-mix(in srgb, currentColor 10%, transparent) 88%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.dash2-header[data-scrolled="true"]::before,
+.dash2-header[data-scrolled="true"]::after {
+  opacity: 1;
+}
+
+/* Scroll ember along the bottom edge: 1:1 with scroll, written by JS, nothing eases */
+.dash2-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  height: 1px;
+  background: var(--gradient-hero, hsl(var(--primary)));
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Controls capsule: bell, theme, language. All three are menu/dialog triggers, so they're
+   matched by aria-haspopup (any value) and restyled into one object: a ghost circle with
+   a pebble hover, lit while open. Selectors stay on the trigger buttons only: the bell
+   panel and toasts live in this subtree too and must keep their own styling. */
+.dash2-dock {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 8%, transparent),
+    inset 0 1px 0 color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.dash2-dock button[aria-haspopup] {
+  flex: none;
+  width: var(--sh2-ctl);
+  height: var(--sh2-ctl);
+  padding: 0;
+  border: 0;
+  border-color: transparent;
+  border-radius: 9999px;
+  background-color: transparent;
+  color: inherit;
+  touch-action: manipulation;
+  user-select: none;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease,
+    transform var(--sh2-release-ms) var(--sh2-ease-out);
+}
+/* the language trigger carries a label, so it keeps its natural width */
+.dash2-dock .dash2-dock__lang > button {
+  width: auto;
+  padding-inline: 12px;
+}
+/* one icon weight with the rail (also beats the m-4 / h-4 / size={20} on the stock icons) */
+.dash2-dock button[aria-haspopup] svg {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  stroke-width: 1.5;
+}
+.dash2-dock button[aria-haspopup]:not(:focus-visible) {
+  box-shadow: none; /* ring-based focus styles stay intact for keyboard users */
+}
+.dash2-dock button[aria-haspopup]:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, 150ms, var(--sh2-press-ms);
+}
+.dash2-dock button[aria-haspopup]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+/* open = pebble stays lit (state, not hover, so it isn't pointer-gated) */
+.dash2-dock button[aria-haspopup][aria-expanded="true"] {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dash2-dock button[aria-haspopup]:hover {
+    color: inherit;
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
+/* Mobile menu toggle */
+.dash2-pebble {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+  color: #fff;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.16),
+    inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  transition:
+    background-color 150ms ease,
+    transform var(--sh2-release-ms) var(--sh2-ease-out);
+}
+.dash2-pebble:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, var(--sh2-press-ms);
+}
+/* the drawer's close button sits on dark glass, so black-on-black won't do */
+.dash2-pebble--ghost {
+  background: rgb(255 255 255 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dash2-pebble:hover {
+    background: #14161c;
+  }
+  .dash2-pebble--ghost:hover {
+    background: rgb(255 255 255 / 0.13);
+  }
+}
+.dash2-pebble:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ── User pill (header right) ─────────────────────────────────────────────── */
+/* Same height as the dock (control + its 3px padding), so the two capsules line up.
+   Below 640px the name is hidden and both capsules lock to 1:1 circles matching --sh2-ctl. */
+
+.dash2-user-pill {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: calc(var(--sh2-ctl) + 6px);
+  padding: 0 3px;
+  border: 0;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 180ms ease,
+    transform var(--sh2-release-ms) var(--sh2-ease-out);
+}
+.dash2-user-pill::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent),
+    inset 0 1px 0 color-mix(in srgb, currentColor 14%, transparent),
+    0 8px 20px -10px color-mix(in srgb, currentColor 28%, transparent);
+  transition: opacity 180ms var(--sh2-ease-out);
+}
+.dash2-user-pill .dash-orb,
+.dash2-user-pill .dash2-orb {
+  width: var(--sh2-ctl) !important;
+  height: var(--sh2-ctl) !important;
+}
+.dash2-user-pill__dot {
+  transition: transform 180ms var(--sh2-ease-out);
+}
+.dash2-user-pill__role {
+  transition: color 160ms ease;
+}
+.dash2-user-pill__chev {
+  opacity: 0.42;
+  transition:
+    opacity 180ms var(--sh2-ease-out),
+    transform 180ms var(--sh2-ease-out);
+}
+[dir="rtl"] .dash2-user-pill__chev {
+  transform: rotate(180deg);
+}
+@media (max-width: 639px) {
+  .dash2-dock,
+  .dash2-user-pill {
+    width: calc(var(--sh2-ctl) + 6px);
+    height: calc(var(--sh2-ctl) + 6px);
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+}
+@media (min-width: 640px) {
+  .dash2-user-pill {
+    padding-right: 11px;
+  }
+}
+.dash2-user-pill:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, var(--sh2-press-ms);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dash2-user-pill:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  .dash2-user-pill:hover::before,
+  .dash2-user-pill:focus-visible::before {
+    opacity: 1;
+  }
+  .dash2-user-pill:hover .dash-orb,
+  .dash2-user-pill:hover .dash2-orb {
+    transform: scale(1.025);
+  }
+  .dash2-user-pill:hover .dash-orb img,
+  .dash2-user-pill:hover .dash2-orb img {
+    transform: scale(1.08);
+  }
+  .dash2-user-pill:hover .dash-orb[data-photo="true"]::after,
+  .dash2-user-pill:hover .dash2-orb[data-photo="true"]::after {
+    opacity: 0.72;
+  }
+  .dash2-user-pill:hover .dash2-user-pill__dot {
+    transform: scale(1.12);
+  }
+  .dash2-user-pill:hover .dash2-user-pill__role {
+    color: hsl(var(--foreground) / 0.85);
+  }
+  .dash2-user-pill:hover .dash2-user-pill__chev,
+  .dash2-user-pill:focus-visible .dash2-user-pill__chev {
+    opacity: 0.92;
+    transform: translateX(2px);
+  }
+  [dir="rtl"] .dash2-user-pill:hover .dash2-user-pill__chev,
+  [dir="rtl"] .dash2-user-pill:focus-visible .dash2-user-pill__chev {
+    transform: rotate(180deg) translateX(2px);
+  }
+}
+.dash2-user-pill:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ── Sign-out dialog ──────────────────────────────────────────────────────── */
+/* Motion only: the card's look is the frosted Tailwind design in SignOutDialog.tsx.
+   Enters on a strong drawer curve from centered scale(0.96), leaves faster in 140ms;
+   the ambient glow fades in gently after the card lands (<300ms total). */
+
+.dash2-modal-scrim {
+  animation: dash2-fade-in 200ms var(--sh2-ease-out) both;
+}
+.dash2-modal {
+  transform-origin: center;
+  animation: dash2-pop-in 260ms var(--sh2-ease-drawer) both;
+}
+.dash2-modal-glow {
+  animation: dash2-fade-in 260ms var(--sh2-ease-out) 40ms both;
+}
+.dash2-modal-root[data-state="closing"] .dash2-modal-scrim {
+  animation: dash2-fade-out 140ms var(--sh2-ease-out) both;
+}
+.dash2-modal-root[data-state="closing"] .dash2-modal {
+  animation: dash2-pop-out 140ms var(--sh2-ease-out) both;
+}
+.dash2-modal-root[data-state="closing"] .dash2-modal-glow {
+  animation: dash2-fade-out 140ms var(--sh2-ease-out) both;
+}
+
+/* Confirm button, busy state. The spinner sits just left of the label (absolutely placed, so it
+   takes no layout room) and fades/scales in; the label eases half the spinner's footprint right
+   (or left in RTL) so the pair stays centred. transform + opacity only — zero width reflow. */
+.dash2-btn-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  transition: transform 200ms var(--sh2-ease-out);
+}
+.dash2-btn-spin {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  display: flex;
+  margin-right: 8px;
+  opacity: 0;
+  transform: translateY(-50%) scale(0.8);
+  transition:
+    opacity 160ms var(--sh2-ease-out),
+    transform 200ms var(--sh2-ease-out);
+}
+.dash2-modal button[aria-busy="true"] .dash2-btn-label {
+  transform: translateX(12px);
+}
+.dash2-modal button[aria-busy="true"] .dash2-btn-spin {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+[dir="rtl"] .dash2-btn-spin {
+  right: auto;
+  left: 100%;
+  margin-right: 0;
+  margin-left: 8px;
+}
+[dir="rtl"] .dash2-modal button[aria-busy="true"] .dash2-btn-label {
+  transform: translateX(-12px);
+}
+
+@keyframes dash2-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes dash2-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes dash2-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes dash2-pop-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.98); }
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────── */
+/* The ember stays: it's information (scroll position), not motion. */
+
+@media (prefers-reduced-motion: reduce) {
+  .dash2-rail {
+    transition: none;
+  }
+  .dash2-link,
+  .dash2-brand,
+  .dash2-pebble,
+  .dash2-user-pill,
+  .dash2-user-pill__dot,
+  .dash2-user-pill__chev,
+  .dash2-dock button[aria-haspopup],
+  .dash-orb,
+  .dash2-orb,
+  .dash-orb img,
+  .dash2-orb img {
+    transition-property: color, background-color, opacity !important;
+  }
+  .dash2-link:active,
+  .dash2-brand:active,
+  .dash2-pebble:active,
+  .dash2-user-pill:active,
+  .dash2-user-pill:hover .dash-orb,
+  .dash2-user-pill:hover .dash2-orb,
+  .dash2-user-pill:hover .dash-orb img,
+  .dash2-user-pill:hover .dash2-orb img,
+  .dash2-user-pill:hover .dash2-user-pill__dot,
+  .dash2-user-pill:hover .dash2-user-pill__chev,
+  .dash2-user-pill:focus-visible .dash2-user-pill__chev,
+  .dash2-dock button[aria-haspopup]:active {
+    transform: none !important;
+  }
+  [dir="rtl"] .dash2-user-pill:hover .dash2-user-pill__chev,
+  [dir="rtl"] .dash2-user-pill:focus-visible .dash2-user-pill__chev {
+    transform: rotate(180deg) !important;
+  }
+  .dash2-label,
+  .dash2-rail[data-collapsed="true"] .dash2-label,
+  .dash2-rail[data-collapsed="false"] .dash2-label {
+    transform: none;
+    transition: opacity 120ms ease; /* no cascade: every label together */
+  }
+  .dash2-chevron {
+    transition: none;
+  }
+  .dash2-link--pebble::before {
+    transition: opacity 120ms ease;
+  }
+  .dash2-tip,
+  .dash2-tip[data-glide="true"] {
+    transition: none !important;
+  }
+  .dash2-tip__bubble,
+  .dash2-tip[data-open="true"] .dash2-tip__bubble {
+    transform: translateY(-50%) !important;
+    transition: opacity 100ms ease !important;
+  }
+  .dash2-btn-label,
+  .dash2-btn-spin {
+    transition-property: opacity !important;
+    transition-duration: 120ms !important;
+  }
+  .dash2-modal,
+  .dash2-modal-scrim,
+  .dash2-modal-glow {
+    animation: dash2-fade-in 160ms ease both !important;
+  }
+  .dash2-modal-root[data-state="closing"] .dash2-modal,
+  .dash2-modal-root[data-state="closing"] .dash2-modal-scrim,
+  .dash2-modal-root[data-state="closing"] .dash2-modal-glow {
+    animation: dash2-fade-out 120ms ease both !important;
+  }
+  .dash2-lantern,
+  .dash2-lantern[data-glide="false"] {
+    transition: opacity 120ms ease;
+  }
+}

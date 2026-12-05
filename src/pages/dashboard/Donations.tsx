@@ -560,6 +560,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { isChapaDonation } from "@/utils/donationReceipt";
 import { Button } from "@/components/ui/button";
 import { Plus, Search, Filter, Eye, Edit, Trash2, DollarSign, Calendar, CalendarIcon, ChevronDown, User, ArrowUpDown, Clock, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -921,10 +922,7 @@ const { data: trendData, isLoading: trendLoading } = useQuery({
   // For Chapa donations we don't surface the payment reference in the table;
   // instead we show a truncated donation id with a DON- prefix.
   const getReferenceLabel = (donation: any) => {
-    const isChapa =
-      donation?.source === "chapa" ||
-      donation?.receiptType === "chapa" ||
-      (typeof donation?.receiptUrl === "string" && donation.receiptUrl.startsWith("http"));
+    const isChapa = isChapaDonation(donation);
     if (isChapa) return `DON-${String(donation?._id || "").slice(0, 8)}`;
     return (donation?.donationReference || "").substring(0, 10);
   };

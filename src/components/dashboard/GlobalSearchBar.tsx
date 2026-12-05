@@ -1,35 +1,3222 @@
+// // src/components/dashboard/GlobalSearchBar.tsx
+// import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+// import { useNavigate } from "react-router-dom";
+// import { useTranslation } from "react-i18next";
+// import { Search, X, Loader2, SearchX, Users, HandHeart, DollarSign, Megaphone } from "lucide-react";
+// import { familyApi, donorApi, eventApi, donationApi } from "@/services/api.service";
+// import type { Family, Donor, Event, Donation } from "@/types/api";
+// import { Button } from "@/components/ui/button";
+
+// // ---------------------------------------------------------------------------
+// // Types
+// // ---------------------------------------------------------------------------
+// type CategoryKey = "families" | "donors" | "events" | "donations";
+
+// interface NormalizedResult {
+//   id: string;
+//   category: CategoryKey;
+//   title: string;
+//   subtitle: string;
+//   route: string;
+// }
+
+// type CategorizedResults = Record<CategoryKey, NormalizedResult[]>;
+
+// // ---------------------------------------------------------------------------
+// // Tunables — the knobs that control how much load this puts on the API
+// // ---------------------------------------------------------------------------
+// const DEBOUNCE_MS = 350;
+// const MIN_QUERY_LENGTH = 2;
+// const RESULTS_PER_CATEGORY = 5;
+// const CACHE_TTL_MS = 60_000;
+// const CACHE_MAX_ENTRIES = 50;
+
+// // Adjust to match your actual router paths
+// const ROUTE_BUILDERS: Record<CategoryKey, (id: string) => string> = {
+//   families: (id) => `/dashboard/families/${id}`,
+//   donors: (id) => `/dashboard/donors/${id}`,
+//   events: (id) => `/dashboard/events/${id}`,
+//   donations: (id) => `/dashboard/donations/${id}`,
+// };
+
+// const EMPTY_RESULTS: CategorizedResults = {
+//   families: [],
+//   donors: [],
+//   events: [],
+//   donations: [],
+// };
+
+// // ---------------------------------------------------------------------------
+// // Module-level cache — survives remounts, doesn't trigger re-renders itself.
+// // TTL + size cap, oldest entry evicted first.
+// // ---------------------------------------------------------------------------
+// const searchCache = new Map<string, { data: CategorizedResults; timestamp: number }>();
+
+// function getCached(key: string): CategorizedResults | null {
+//   const hit = searchCache.get(key);
+//   if (!hit) return null;
+//   if (Date.now() - hit.timestamp > CACHE_TTL_MS) {
+//     searchCache.delete(key);
+//     return null;
+//   }
+//   return hit.data;
+// }
+
+// function setCached(key: string, data: CategorizedResults) {
+//   if (searchCache.size >= CACHE_MAX_ENTRIES) {
+//     const oldestKey = searchCache.keys().next().value;
+//     if (oldestKey) searchCache.delete(oldestKey);
+//   }
+//   searchCache.set(key, { data, timestamp: Date.now() });
+// }
+
+// // ---------------------------------------------------------------------------
+// // Small debounce hook
+// // ---------------------------------------------------------------------------
+// function useDebouncedValue<T>(value: T, delayMs: number): T {
+//   const [debounced, setDebounced] = useState(value);
+//   useEffect(() => {
+//     const timer = setTimeout(() => setDebounced(value), delayMs);
+//     return () => clearTimeout(timer);
+//   }, [value, delayMs]);
+//   return debounced;
+// }
+
+// // ---------------------------------------------------------------------------
+// // One typed place to handle "does this record use `id` or `_id`" instead of
+// // casting to `any` per call site. Family/Donor/Donation types only declare
+// // `id`, but Mongo's default is `_id` — this covers whichever actually shows
+// // up without losing type safety everywhere else on the object.
+// // ---------------------------------------------------------------------------
+// function extractId(record: { id?: string; _id?: string }): string {
+//   return record._id ?? record.id ?? "";
+// }
+
+// // ---------------------------------------------------------------------------
+// // Normalizes both response shapes your backend actually sends: a raw array
+// // (what /families, /donors, /donations currently return) or { data: [...] }
+// // (what the types claim). The nested-array case is unverified — I haven't
+// // seen a route return [{ data, pagination }] anywhere; keeping it since it
+// // may be covering something real, but worth confirming.
+// // ---------------------------------------------------------------------------
+// function unwrapList<T>(raw: unknown): T[] {
+//   if (Array.isArray(raw)) {
+//     if (raw.length === 1 && raw[0] && typeof raw[0] === "object" && "data" in raw[0] && Array.isArray((raw[0] as any).data)) {
+//       return (raw[0] as any).data;
+//     }
+//     return raw as T[];
+//   }
+//   if (raw && typeof raw === "object" && Array.isArray((raw as any).data)) {
+//     return (raw as any).data;
+//   }
+//   return [];
+// }
+
+// function formatCurrency(amount: number | undefined, currency = "ETB"): string {
+//   if (amount == null) return "";
+//   try {
+//     return new Intl.NumberFormat(undefined, {
+//       style: "currency",
+//       currency,
+//       maximumFractionDigits: 0,
+//     }).format(amount);
+//   } catch {
+//     return `${amount} ${currency}`;
+//   }
+// }
+
+// // ---------------------------------------------------------------------------
+// // Per-category normalizers
+// // ---------------------------------------------------------------------------
+// function mapFamily(f: Family): NormalizedResult {
+//   const id = extractId(f);
+//   return {
+//     id,
+//     category: "families",
+//     title: f.familyName || "",
+//     subtitle: [f.familyCode, f.region].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.families(id),
+//   };
+// }
+
+// function mapDonor(d: Donor): NormalizedResult {
+//   const id = extractId(d);
+//   return {
+//     id,
+//     category: "donors",
+//     title: d.isAnonymous ? "Anonymous donor" : d.name || "",
+//     subtitle: [d.donorType, d.totalDonated ? formatCurrency(d.totalDonated) : null]
+//       .filter(Boolean)
+//       .join(" · "),
+//     route: ROUTE_BUILDERS.donors(id),
+//   };
+// }
+
+// function mapEvent(e: Event): NormalizedResult {
+//   const id = extractId(e);
+//   return {
+//     id,
+//     category: "events",
+//     title: e.title,
+//     subtitle: [e.eventType?.replace(/_/g, " "), e.status].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.events(id),
+//   };
+// }
+
+// function mapDonation(don: Donation): NormalizedResult {
+//   // Backend stores/searches a flat `donorName` on the Donation document
+//   // itself; the TS interface only declares a nested `donor?: Donor`.
+//   const donorName = (don as any).donorName || don.donor?.name || "Unknown donor";
+//   const id = extractId(don);
+//   return {
+//     id,
+//     category: "donations",
+//     title: `${donorName} — ${formatCurrency(don.amount, don.currency)}`,
+//     subtitle: [don.status, don.receivedAt ? new Date(don.receivedAt).toLocaleDateString() : null]
+//       .filter(Boolean)
+//       .join(" · "),
+//     route: ROUTE_BUILDERS.donations(id),
+//   };
+// }
+
+// const CATEGORY_META: Record<
+//   CategoryKey,
+//   { labelKey: string; fallbackLabel: string; icon: typeof Users; iconColor: string; iconBg: string }
+// > = {
+//   families: { labelKey: "dashboard.search.families", fallbackLabel: "Families", icon: Users, iconColor: "text-primary", iconBg: "bg-primary/10" },
+//   donors: { labelKey: "dashboard.search.donors", fallbackLabel: "Donors", icon: HandHeart, iconColor: "text-success", iconBg: "bg-success/10" },
+//   events: { labelKey: "dashboard.search.events", fallbackLabel: "Events", icon: Megaphone, iconColor: "text-info", iconBg: "bg-info/10" },
+//   donations: { labelKey: "dashboard.search.donations", fallbackLabel: "Donations", icon: DollarSign, iconColor: "text-warning", iconBg: "bg-warning/10" },
+// };
+
+// const CATEGORY_ORDER: CategoryKey[] = ["families", "donors", "events", "donations"];
+
+// function HighlightedText({ text, query }: { text: string; query: string }) {
+//   if (text == null) return null;
+//   if (!query.trim()) return <>{text}</>;
+//   const idx = text.toLowerCase().indexOf(query.toLowerCase());
+//   if (idx === -1) return <>{text}</>;
+//   return (
+//     <>
+//       {text.slice(0, idx)}
+//       <span className="text-primary font-semibold">{text.slice(idx, idx + query.length)}</span>
+//       {text.slice(idx + query.length)}
+//     </>
+//   );
+// }
+
+// // ---------------------------------------------------------------------------
+// // Shared results list — rendered by both the desktop dropdown and the
+// // mobile full-screen sheet so the two surfaces can't drift apart.
+// // ---------------------------------------------------------------------------
+// interface SearchResultsListProps {
+//   results: CategorizedResults;
+//   flatResults: NormalizedResult[];
+//   activeIndex: number;
+//   onHoverIndex: (index: number) => void;
+//   onSelect: (result: NormalizedResult) => void;
+//   query: string;
+//   isLoading: boolean;
+//   showHint: boolean;
+//   showEmpty: boolean;
+//   dense?: boolean;
+// }
+
+// function SearchResultsList({
+//   results,
+//   flatResults,
+//   activeIndex,
+//   onHoverIndex,
+//   onSelect,
+//   query,
+//   isLoading,
+//   showHint,
+//   showEmpty,
+//   dense = false,
+// }: SearchResultsListProps) {
+//   const { t } = useTranslation();
+//   const rowPadding = dense ? "py-2.5" : "py-3";
+
+//   if (showHint) {
+//     return (
+//       <p className="px-3 py-4 text-sm text-muted-foreground text-center">
+//         {t("dashboard.search.minChars", `Keep typing (${MIN_QUERY_LENGTH}+ characters)...`)}
+//       </p>
+//     );
+//   }
+
+//   if (isLoading) {
+//     return (
+//       <div className="p-3 space-y-3">
+//         {[...Array(3)].map((_, i) => (
+//           <div key={i} className="h-4 w-3/4 rounded bg-muted animate-pulse" />
+//         ))}
+//       </div>
+//     );
+//   }
+
+//   if (showEmpty) {
+//     return (
+//       <div className="px-3 py-6 text-center">
+//         <SearchX className="w-5 h-5 text-muted-foreground mx-auto mb-2" />
+//         <p className="text-sm text-muted-foreground">
+//           {t("dashboard.search.noResults", `No results for "${query}"`)}
+//         </p>
+//       </div>
+//     );
+//   }
+
+//   return (
+//     <>
+//       {CATEGORY_ORDER.map((cat) => {
+//         const items = results[cat];
+//         if (items.length === 0) return null;
+//         const meta = CATEGORY_META[cat];
+//         const Icon = meta.icon;
+
+//         return (
+//           <div key={cat}>
+//             <div className="px-3 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+//               {t(meta.labelKey, meta.fallbackLabel)}
+//             </div>
+//             {items.map((item) => {
+//               const flatIdx = flatResults.findIndex((r) => r.id === item.id && r.category === item.category);
+//               const isActive = flatIdx === activeIndex;
+//               return (
+//                 <button
+//                   key={`${item.category}-${item.id}`}
+//                   id={`search-option-${item.id}`}
+//                   role="option"
+//                   aria-selected={isActive}
+//                   onMouseEnter={() => onHoverIndex(flatIdx)}
+//                   onClick={() => onSelect(item)}
+//                   className={`w-full flex items-start gap-3 px-3 ${rowPadding} text-left transition-colors ${
+//                     isActive ? "bg-muted" : "hover:bg-muted/60"
+//                   }`}
+//                 >
+//                   <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${meta.iconBg}`}>
+//                     <Icon className={`w-4 h-4 ${meta.iconColor}`} />
+//                   </div>
+//                   <div className="min-w-0 flex-1">
+//                     <p className="text-sm font-medium text-foreground truncate">
+//                       <HighlightedText text={item.title} query={query} />
+//                     </p>
+//                     {item.subtitle && (
+//                       <p className="text-xs text-muted-foreground truncate">{item.subtitle}</p>
+//                     )}
+//                   </div>
+//                 </button>
+//               );
+//             })}
+//           </div>
+//         );
+//       })}
+//     </>
+//   );
+// }
+
+// // ---------------------------------------------------------------------------
+// // Main component
+// // ---------------------------------------------------------------------------
+// interface GlobalSearchBarProps {
+//   className?: string;
+// }
+
+// const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
+//   const { t } = useTranslation();
+//   const navigate = useNavigate();
+
+//   const [query, setQuery] = useState("");
+//   const [isOpen, setIsOpen] = useState(false);
+//   const [mobileOpen, setMobileOpen] = useState(false);
+//   const [isLoading, setIsLoading] = useState(false);
+//   const [results, setResults] = useState<CategorizedResults>(EMPTY_RESULTS);
+//   const [activeIndex, setActiveIndex] = useState(0);
+
+//   const inputRef = useRef<HTMLInputElement>(null);
+//   const mobileInputRef = useRef<HTMLInputElement>(null);
+//   const containerRef = useRef<HTMLDivElement>(null);
+//   const abortControllerRef = useRef<AbortController | null>(null);
+//   const requestIdRef = useRef(0);
+
+//   const debouncedQuery = useDebouncedValue(query.trim(), DEBOUNCE_MS);
+
+//   const flatResults = useMemo(
+//     () => CATEGORY_ORDER.flatMap((cat) => results[cat]),
+//     [results]
+//   );
+
+//   // --- Fetch orchestration ---------------------------------------------
+//   useEffect(() => {
+//     if (debouncedQuery.length < MIN_QUERY_LENGTH) {
+//       setResults(EMPTY_RESULTS);
+//       setIsLoading(false);
+//       return;
+//     }
+
+//     const cached = getCached(debouncedQuery);
+//     if (cached) {
+//       setResults(cached);
+//       setIsLoading(false);
+//       return;
+//     }
+
+//     abortControllerRef.current?.abort();
+//     const controller = new AbortController();
+//     abortControllerRef.current = controller;
+//     const thisRequestId = ++requestIdRef.current;
+
+//     setIsLoading(true);
+
+//     const params = { search: debouncedQuery, limit: RESULTS_PER_CATEGORY };
+
+//     Promise.allSettled([
+//       familyApi.getAll(params as any),
+//       donorApi.getAll(params as any),
+//       eventApi.getAll(params as any),
+//       donationApi.getAll(params as any), // requires `search` added to DonationFilters
+//     ]).then(([familiesRes, donorsRes, eventsRes, donationsRes]) => {
+//       if (thisRequestId !== requestIdRef.current) return; // stale response guard
+
+//       const next: CategorizedResults = {
+//         families: familiesRes.status === "fulfilled" ? unwrapList<Family>(familiesRes.value.data).map(mapFamily) : [],
+//         donors: donorsRes.status === "fulfilled" ? unwrapList<Donor>(donorsRes.value.data).map(mapDonor) : [],
+//         events: eventsRes.status === "fulfilled" ? unwrapList<Event>(eventsRes.value.data).map(mapEvent) : [],
+//         donations: donationsRes.status === "fulfilled" ? unwrapList<Donation>(donationsRes.value.data).map(mapDonation) : [],
+//       };
+
+//       setCached(debouncedQuery, next);
+//       setResults(next);
+//       setIsLoading(false);
+//       setActiveIndex(0);
+//     });
+
+//     return () => controller.abort();
+//   }, [debouncedQuery]);
+
+//   // --- Outside click closes the desktop dropdown only; the mobile sheet
+//   // is full-bleed so there's no "outside" — it closes via its own X/Escape.
+//   useEffect(() => {
+//     function handleClickOutside(e: MouseEvent) {
+//       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+//         setIsOpen(false);
+//       }
+//     }
+//     document.addEventListener("mousedown", handleClickOutside);
+//     return () => document.removeEventListener("mousedown", handleClickOutside);
+//   }, []);
+
+//   // --- Cmd/Ctrl+K focuses the desktop input from anywhere ---------------
+//   useEffect(() => {
+//     function handleShortcut(e: KeyboardEvent) {
+//       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+//         e.preventDefault();
+//         inputRef.current?.focus();
+//       }
+//     }
+//     document.addEventListener("keydown", handleShortcut);
+//     return () => document.removeEventListener("keydown", handleShortcut);
+//   }, []);
+
+//   // --- Lock body scroll while the mobile sheet is open -------------------
+//   useEffect(() => {
+//     if (mobileOpen) {
+//       document.body.style.overflow = "hidden";
+//       return () => {
+//         document.body.style.overflow = "";
+//       };
+//     }
+//   }, [mobileOpen]);
+
+//   const closeSearch = useCallback(() => {
+//     setIsOpen(false);
+//     setMobileOpen(false);
+//     inputRef.current?.blur();
+//     mobileInputRef.current?.blur();
+//   }, []);
+
+//   const handleSelect = useCallback(
+//     (result: NormalizedResult) => {
+//       navigate(result.route);
+//       setQuery("");
+//       closeSearch();
+//     },
+//     [navigate, closeSearch]
+//   );
+
+//   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+//     const searchActive = isOpen || mobileOpen;
+//     if (!searchActive || flatResults.length === 0) {
+//       if (e.key === "Escape") closeSearch();
+//       return;
+//     }
+//     if (e.key === "ArrowDown") {
+//       e.preventDefault();
+//       setActiveIndex((i) => Math.min(i + 1, flatResults.length - 1));
+//     } else if (e.key === "ArrowUp") {
+//       e.preventDefault();
+//       setActiveIndex((i) => Math.max(i - 1, 0));
+//     } else if (e.key === "Enter") {
+//       e.preventDefault();
+//       const target = flatResults[activeIndex];
+//       if (target) handleSelect(target);
+//     } else if (e.key === "Escape") {
+//       closeSearch();
+//     }
+//   };
+
+//   const handleClear = () => {
+//     setQuery("");
+//     setResults(EMPTY_RESULTS);
+//     inputRef.current?.focus();
+//   };
+
+//   const showHint = query.trim().length > 0 && query.trim().length < MIN_QUERY_LENGTH;
+//   const showEmpty = !isLoading && !showHint && debouncedQuery.length >= MIN_QUERY_LENGTH && flatResults.length === 0;
+//   const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+//   const activeDescendant = flatResults[activeIndex] ? `search-option-${flatResults[activeIndex].id}` : undefined;
+
+//   return (
+//     <>
+//       {/* Desktop dropdown */}
+//       <div ref={containerRef} className={`relative hidden md:flex items-center flex-1 max-w-md ${className}`}>
+//         {/* <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 w-full transition-shadow focus-within:ring-2 focus-within:ring-ring"> */}
+//         {/* <div className="flex h-11 w-full items-center gap-2 rounded-full bg-muted px-4 transition-shadow focus-within:ring-2 focus-within:ring-ring focus-within:transition-none"> */}
+//         <div className="flex h-9 w-full items-center gap-2 rounded-full bg-foreground/[0.05] px-3.5 ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,box-shadow] duration-150 hover:bg-foreground/[0.07] focus-within:bg-foreground/[0.07] focus-within:ring-2 focus-within:ring-ring focus-within:transition-none">
+//           <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+//           <input
+//             ref={inputRef}
+//             type="text"
+//             role="combobox"
+//             aria-expanded={isOpen}
+//             aria-controls="global-search-listbox"
+//             aria-activedescendant={activeDescendant}
+//             value={query}
+//             onChange={(e) => {
+//               setQuery(e.target.value);
+//               setIsOpen(true);
+//             }}
+//             onFocus={() => setIsOpen(true)}
+//             onKeyDown={handleKeyDown}
+//             placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//             className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
+//           />
+//           {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
+//           {!isLoading && query && (
+//             <button
+//               onClick={handleClear}
+//               className="flex-shrink-0 text-muted-foreground hover:text-foreground"
+//               aria-label={t("dashboard.search.clear", "Clear search")}
+//             >
+//               <X className="w-4 h-4" />
+//             </button>
+//           )}
+//           {!isLoading && !query && (
+//             // <kbd className="hidden lg:inline-flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground flex-shrink-0">
+//             //   {isMac ? "⌘" : "Ctrl"}K
+//             // </kbd>
+//             <span className="hidden lg:inline-flex flex-shrink-0 items-center gap-1" aria-hidden="true">
+//               <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+//                 {isMac ? "⌘" : "Ctrl"}
+//               </kbd>
+//               <kbd className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">K</kbd>
+//             </span>
+//           )}
+//         </div>
+
+//         <div
+//           id="global-search-listbox"
+//           role="listbox"
+//           // className={`absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl transition-all duration-150 ease-out motion-reduce:transition-none ${
+//           className={`absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl transition-[opacity,transform,visibility] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${ 
+//             isOpen && query.trim().length > 0
+//               ? "opacity-100 translate-y-0 visible"
+//               : "opacity-0 -translate-y-1 invisible pointer-events-none"
+//           }`}
+//         >
+//           <SearchResultsList
+//             results={results}
+//             flatResults={flatResults}
+//             activeIndex={activeIndex}
+//             onHoverIndex={setActiveIndex}
+//             onSelect={handleSelect}
+//             query={debouncedQuery}
+//             isLoading={isLoading}
+//             showHint={showHint}
+//             showEmpty={showEmpty}
+//             dense
+//           />
+//         </div>
+//       </div>
+
+//       {/* Mobile trigger + full-screen sheet */}
+//       {/* <div className="md:hidden">
+//         <Button
+//           variant="ghost"
+//           size="icon"
+//           className="h-10 w-10"
+//           onClick={() => {
+//             setMobileOpen(true);
+//             requestAnimationFrame(() => mobileInputRef.current?.focus());
+//           }}
+//           aria-label={t("dashboard.search.open", "Search")}
+//         >
+//           <Search className="w-4 sm:w-5 h-4 sm:h-5" />
+//         </Button> */}
+//         {/* <div className="md:hidden">
+//           <button
+//             onClick={() => {
+//               setMobileOpen(true);
+//               requestAnimationFrame(() => mobileInputRef.current?.focus());
+//             }}
+//             aria-label={t("dashboard.search.open", "Search")}
+//             className="h-10 w-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//           >
+//             <Search className="w-4 h-4" />
+//           </button>
+
+//         {mobileOpen && (
+//           <div className="fixed inset-0 z-[100] bg-background flex flex-col animate-in fade-in slide-in-from-top-4 duration-200">
+//             <div className="flex items-center gap-2 p-3 border-b border-border">
+//               <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 flex-1">
+//                 <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+//                 <input
+//                   ref={mobileInputRef}
+//                   type="text"
+//                   role="combobox"
+//                   aria-expanded={mobileOpen}
+//                   aria-controls="global-search-listbox-mobile"
+//                   aria-activedescendant={activeDescendant}
+//                   value={query}
+//                   onChange={(e) => setQuery(e.target.value)}
+//                   onKeyDown={handleKeyDown}
+//                   placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//                   className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
+//                 />
+//                 {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
+//               </div>
+//               <button
+//                 onClick={closeSearch}
+//                 className="flex-shrink-0 p-2 rounded-full hover:bg-muted text-muted-foreground"
+//                 aria-label={t("dashboard.search.close", "Close search")}
+//               >
+//                 <X className="w-5 h-5" />
+//               </button>
+//             </div>
+//             <div id="global-search-listbox-mobile" className="flex-1 overflow-y-auto" role="listbox">
+//               <SearchResultsList
+//                 results={results}
+//                 flatResults={flatResults}
+//                 activeIndex={activeIndex}
+//                 onHoverIndex={setActiveIndex}
+//                 onSelect={handleSelect}
+//                 query={debouncedQuery}
+//                 isLoading={isLoading}
+//                 showHint={showHint}
+//                 showEmpty={showEmpty}
+//               />
+//             </div>
+//           </div>
+//         )}
+//       </div> */}
+
+//       {/* Mobile trigger + full-screen sheet */}
+// <div className="md:hidden">
+//   <button
+//     onClick={() => {
+//       setMobileOpen(true);
+//       requestAnimationFrame(() => mobileInputRef.current?.focus());
+//     }}
+//     aria-label={t("dashboard.search.open", "Search")}
+//     // className="flex items-center gap-2 bg-muted rounded-lg px-3 h-10 w-28 transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//     // className="flex items-center gap-2 bg-muted rounded-full px-4 h-10 w-28 transition-[background-color,transform] duration-150 hover:bg-muted/70 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//     className="flex h-9 w-28 items-center gap-2 rounded-full bg-foreground/[0.05] px-3.5 ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,transform] duration-150 hover:bg-foreground/[0.07] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//   >
+//     <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+//     <span className="text-sm text-muted-foreground truncate">
+//       {t("dashboard.search.mobileTrigger", "Search")}
+//     </span>
+//   </button>
+
+//   {mobileOpen && (
+//     <div className="fixed inset-0 z-[100] bg-background flex flex-col animate-in fade-in slide-in-from-top-4 duration-200">
+//       <div className="flex items-center gap-2 p-3 border-b border-border">
+//         <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 flex-1">
+//           <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+//           <input
+//             ref={mobileInputRef}
+//             type="text"
+//             role="combobox"
+//             aria-expanded={mobileOpen}
+//             aria-controls="global-search-listbox-mobile"
+//             aria-activedescendant={activeDescendant}
+//             value={query}
+//             onChange={(e) => setQuery(e.target.value)}
+//             onKeyDown={handleKeyDown}
+//             placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//             className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
+//           />
+//           {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
+//         </div>
+//         <button
+//           onClick={closeSearch}
+//           className="flex-shrink-0 p-2 rounded-full hover:bg-muted text-muted-foreground"
+//           aria-label={t("dashboard.search.close", "Close search")}
+//         >
+//           <X className="w-5 h-5" />
+//         </button>
+//       </div>
+//       <div id="global-search-listbox-mobile" className="flex-1 overflow-y-auto" role="listbox">
+//         <SearchResultsList
+//           results={results}
+//           flatResults={flatResults}
+//           activeIndex={activeIndex}
+//           onHoverIndex={setActiveIndex}
+//           onSelect={handleSelect}
+//           query={debouncedQuery}
+//           isLoading={isLoading}
+//           showHint={showHint}
+//           showEmpty={showEmpty}
+//         />
+//       </div>
+//     </div>
+//   )}
+// </div>
+//     </>
+//   );
+// };
+
+// export default GlobalSearchBar;
+
 // src/components/dashboard/GlobalSearchBar.tsx
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+// import { useState, useEffect, useRef, useMemo, useCallback, useId } from "react";
+// import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+// import { createPortal } from "react-dom";
+// import { useNavigate } from "react-router-dom";
+// import { useTranslation } from "react-i18next";
+// import { Search, X, Loader2, SearchX, Users, HandHeart, DollarSign, Megaphone, CornerDownLeft } from "lucide-react";
+// import { familyApi, donorApi, eventApi, donationApi } from "@/services/api.service";
+// import type { Family, Donor, Event, Donation } from "@/types/api";
+// import { useAuth } from "@/contexts/AuthContext";
+// import { cn } from "@/lib/utils";
+
+// /* ════════════════════════════════════════════════════════════════════════════
+//    Global search = a trigger pill in the header + a command palette.
+
+//    · The pill looks and sizes exactly like before; it just opens the palette.
+//    · Ctrl/⌘+K toggles the palette from anywhere. It's keyboard-initiated and used
+//      constantly, so the palette has NO enter/exit animation and no list transitions.
+//    · Empty query shows Recent (records you opened this tab) and Jump to (sections you
+//      have permission for). Typing searches families, donors, events and donations.
+//    · One surface for desktop and phones (centered card ≥768px, full-screen below).
+//    · Rendered in a portal: the header's intro animation puts a transform on its
+//      wrappers, which would otherwise pin a `fixed` overlay inside the header.
+//    ════════════════════════════════════════════════════════════════════════════ */
+
+// // ---------------------------------------------------------------------------
+// // Types
+// // ---------------------------------------------------------------------------
+// type CategoryKey = "families" | "donors" | "events" | "donations";
+
+// interface NormalizedResult {
+//   id: string;
+//   category: CategoryKey;
+//   title: string;
+//   subtitle: string;
+//   route: string;
+// }
+
+// type CategorizedResults = Record<CategoryKey, NormalizedResult[]>;
+
+// /** One selectable line in the palette (a search result, a recent record or a jump link). */
+// interface PaletteRow {
+//   key: string;
+//   category: CategoryKey;
+//   title: string;
+//   subtitle: string;
+//   route: string;
+//   /** set on rows that represent a record, so opening them lands in "Recent" */
+//   remember?: NormalizedResult;
+// }
+
+// interface PaletteSection {
+//   id: string;
+//   label: string;
+//   rows: PaletteRow[];
+// }
+
+// // ---------------------------------------------------------------------------
+// // Tunables — the knobs that control how much load this puts on the API
+// // ---------------------------------------------------------------------------
+// const DEBOUNCE_MS = 250;
+// const MIN_QUERY_LENGTH = 2;
+// const RESULTS_PER_CATEGORY = 5;
+// const CACHE_TTL_MS = 60_000;
+// const CACHE_MAX_ENTRIES = 50;
+// const RECENT_MAX = 5;
+// /** sessionStorage, not localStorage: these are beneficiary/donor names, so they die with the tab. */
+// const RECENT_KEY = "amana-search-recent";
+
+// // Adjust to match your actual router paths
+// const ROUTE_BUILDERS: Record<CategoryKey, (id: string) => string> = {
+//   families: (id) => `/dashboard/families/${id}`,
+//   donors: (id) => `/dashboard/donors/${id}`,
+//   events: (id) => `/dashboard/events/${id}`,
+//   donations: (id) => `/dashboard/donations/${id}`,
+// };
+
+// /** Sections you can jump straight to from an empty palette (same routes + permissions as the rail). */
+// const JUMP_LINKS: { category: CategoryKey; route: string; permission: string }[] = [
+//   { category: "families", route: "/dashboard/families", permission: "families:read" },
+//   { category: "donors", route: "/dashboard/donors", permission: "donors:read" },
+//   { category: "donations", route: "/dashboard/donations", permission: "donations:read" },
+//   { category: "events", route: "/dashboard/events", permission: "events:read" },
+// ];
+
+// const EMPTY_RESULTS: CategorizedResults = {
+//   families: [],
+//   donors: [],
+//   events: [],
+//   donations: [],
+// };
+
+// // ---------------------------------------------------------------------------
+// // Module-level cache — survives remounts, doesn't trigger re-renders itself.
+// // TTL + size cap, oldest entry evicted first.
+// // ---------------------------------------------------------------------------
+// const searchCache = new Map<string, { data: CategorizedResults; timestamp: number }>();
+
+// function getCached(key: string): CategorizedResults | null {
+//   const hit = searchCache.get(key);
+//   if (!hit) return null;
+//   if (Date.now() - hit.timestamp > CACHE_TTL_MS) {
+//     searchCache.delete(key);
+//     return null;
+//   }
+//   return hit.data;
+// }
+
+// function setCached(key: string, data: CategorizedResults) {
+//   if (searchCache.size >= CACHE_MAX_ENTRIES) {
+//     const oldestKey = searchCache.keys().next().value;
+//     if (oldestKey) searchCache.delete(oldestKey);
+//   }
+//   searchCache.set(key, { data, timestamp: Date.now() });
+// }
+
+// // ---------------------------------------------------------------------------
+// // Recent records (this tab only)
+// // ---------------------------------------------------------------------------
+// const CATEGORY_ORDER: CategoryKey[] = ["families", "donors", "events", "donations"];
+
+// /** Validates what comes back from storage; the route check keeps tampered data from navigating off-app. */
+// const isStoredResult = (v: unknown): v is NormalizedResult => {
+//   const r = v as Partial<NormalizedResult> | null;
+//   return (
+//     !!r &&
+//     typeof r.id === "string" &&
+//     typeof r.title === "string" &&
+//     typeof r.subtitle === "string" &&
+//     typeof r.route === "string" &&
+//     r.route.startsWith("/dashboard/") &&
+//     CATEGORY_ORDER.includes(r.category as CategoryKey)
+//   );
+// };
+
+// function readRecent(): NormalizedResult[] {
+//   try {
+//     const raw = sessionStorage.getItem(RECENT_KEY);
+//     const parsed: unknown = raw ? JSON.parse(raw) : [];
+//     return Array.isArray(parsed) ? parsed.filter(isStoredResult).slice(0, RECENT_MAX) : [];
+//   } catch {
+//     return [];
+//   }
+// }
+
+// function pushRecent(entry: NormalizedResult) {
+//   const next = [entry, ...readRecent().filter((r) => !(r.category === entry.category && r.id === entry.id))].slice(
+//     0,
+//     RECENT_MAX,
+//   );
+//   try {
+//     sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
+//   } catch {
+//     /* storage unavailable — recents just won't persist */
+//   }
+// }
+
+// /** Call on sign-out so the next person on this tab doesn't inherit cached results or recents. */
+// export function clearSearchState() {
+//   searchCache.clear();
+//   try {
+//     sessionStorage.removeItem(RECENT_KEY);
+//   } catch {
+//     /* ignore */
+//   }
+// }
+
+// // ---------------------------------------------------------------------------
+// // Small debounce hook
+// // ---------------------------------------------------------------------------
+// function useDebouncedValue<T>(value: T, delayMs: number): T {
+//   const [debounced, setDebounced] = useState(value);
+//   useEffect(() => {
+//     const timer = setTimeout(() => setDebounced(value), delayMs);
+//     return () => clearTimeout(timer);
+//   }, [value, delayMs]);
+//   return debounced;
+// }
+
+// // ---------------------------------------------------------------------------
+// // One typed place to handle "does this record use `id` or `_id`" instead of
+// // casting to `any` per call site. Family/Donor/Donation types only declare
+// // `id`, but Mongo's default is `_id` — this covers whichever actually shows
+// // up without losing type safety everywhere else on the object.
+// // ---------------------------------------------------------------------------
+// function extractId(record: { id?: string; _id?: string }): string {
+//   return record._id ?? record.id ?? "";
+// }
+
+// // ---------------------------------------------------------------------------
+// // Normalizes both response shapes your backend actually sends: a raw array
+// // (what /families, /donors, /donations currently return) or { data: [...] }
+// // (what the types claim). The nested-array case is unverified — I haven't
+// // seen a route return [{ data, pagination }] anywhere; keeping it since it
+// // may be covering something real, but worth confirming.
+// // ---------------------------------------------------------------------------
+// function unwrapList<T>(raw: unknown): T[] {
+//   if (Array.isArray(raw)) {
+//     if (raw.length === 1 && raw[0] && typeof raw[0] === "object" && "data" in raw[0] && Array.isArray((raw[0] as any).data)) {
+//       return (raw[0] as any).data;
+//     }
+//     return raw as T[];
+//   }
+//   if (raw && typeof raw === "object" && Array.isArray((raw as any).data)) {
+//     return (raw as any).data;
+//   }
+//   return [];
+// }
+
+// function formatCurrency(amount: number | undefined, currency = "ETB"): string {
+//   if (amount == null) return "";
+//   try {
+//     return new Intl.NumberFormat(undefined, {
+//       style: "currency",
+//       currency,
+//       maximumFractionDigits: 0,
+//     }).format(amount);
+//   } catch {
+//     return `${amount} ${currency}`;
+//   }
+// }
+
+// // ---------------------------------------------------------------------------
+// // Per-category normalizers
+// // ---------------------------------------------------------------------------
+// function mapFamily(f: Family): NormalizedResult {
+//   const id = extractId(f);
+//   return {
+//     id,
+//     category: "families",
+//     title: f.familyName || "",
+//     subtitle: [f.familyCode, f.region].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.families(id),
+//   };
+// }
+
+// function mapDonor(d: Donor): NormalizedResult {
+//   const id = extractId(d);
+//   return {
+//     id,
+//     category: "donors",
+//     title: d.isAnonymous ? "Anonymous donor" : d.name || "",
+//     subtitle: [d.donorType, d.totalDonated ? formatCurrency(d.totalDonated) : null]
+//       .filter(Boolean)
+//       .join(" · "),
+//     route: ROUTE_BUILDERS.donors(id),
+//   };
+// }
+
+// function mapEvent(e: Event): NormalizedResult {
+//   const id = extractId(e);
+//   return {
+//     id,
+//     category: "events",
+//     title: e.title,
+//     subtitle: [e.eventType?.replace(/_/g, " "), e.status].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.events(id),
+//   };
+// }
+
+// function mapDonation(don: Donation): NormalizedResult {
+//   // Backend stores/searches a flat `donorName` on the Donation document
+//   // itself; the TS interface only declares a nested `donor?: Donor`.
+//   const donorName = (don as any).donorName || don.donor?.name || "Unknown donor";
+//   const id = extractId(don);
+//   return {
+//     id,
+//     category: "donations",
+//     title: `${donorName} — ${formatCurrency(don.amount, don.currency)}`,
+//     subtitle: [don.status, don.receivedAt ? new Date(don.receivedAt).toLocaleDateString() : null]
+//       .filter(Boolean)
+//       .join(" · "),
+//     route: ROUTE_BUILDERS.donations(id),
+//   };
+// }
+
+// const CATEGORY_META: Record<
+//   CategoryKey,
+//   { labelKey: string; fallbackLabel: string; icon: typeof Users; iconColor: string; iconBg: string }
+// > = {
+//   families: { labelKey: "dashboard.search.families", fallbackLabel: "Families", icon: Users, iconColor: "text-primary", iconBg: "bg-primary/10" },
+//   donors: { labelKey: "dashboard.search.donors", fallbackLabel: "Donors", icon: HandHeart, iconColor: "text-success", iconBg: "bg-success/10" },
+//   events: { labelKey: "dashboard.search.events", fallbackLabel: "Events", icon: Megaphone, iconColor: "text-info", iconBg: "bg-info/10" },
+//   donations: { labelKey: "dashboard.search.donations", fallbackLabel: "Donations", icon: DollarSign, iconColor: "text-warning", iconBg: "bg-warning/10" },
+// };
+
+// function HighlightedText({ text, query }: { text: string; query: string }) {
+//   if (text == null) return null;
+//   if (!query.trim()) return <>{text}</>;
+//   const idx = text.toLowerCase().indexOf(query.toLowerCase());
+//   if (idx === -1) return <>{text}</>;
+//   return (
+//     <>
+//       {text.slice(0, idx)}
+//       <span className="font-semibold text-primary">{text.slice(idx, idx + query.length)}</span>
+//       {text.slice(idx + query.length)}
+//     </>
+//   );
+// }
+
+// const Kbd = ({ children }: { children: ReactNode }) => (
+//   <kbd className="inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-border bg-foreground/[0.04] px-1.5 text-[10px] font-medium leading-none text-muted-foreground">
+//     {children}
+//   </kbd>
+// );
+
+// // ---------------------------------------------------------------------------
+// // The palette
+// // ---------------------------------------------------------------------------
+// type LenisLike = { stop?: () => void; start?: () => void };
+
+// function SearchPalette({ onClose }: { onClose: () => void }) {
+//   const { t } = useTranslation();
+//   const navigate = useNavigate();
+//   const { hasPermission } = useAuth();
+//   const uid = useId();
+//   const listId = `${uid}-list`;
+
+//   const [query, setQuery] = useState("");
+//   const [results, setResults] = useState<CategorizedResults>(EMPTY_RESULTS);
+//   const [isLoading, setIsLoading] = useState(false);
+//   /** which (lower-cased) query `results` belong to; "" when there's nothing to show */
+//   const [resultsFor, setResultsFor] = useState("");
+//   const [activeIndex, setActiveIndex] = useState(0);
+//   const [recent] = useState<NormalizedResult[]>(readRecent);
+
+//   const inputRef = useRef<HTMLInputElement>(null);
+//   const cardRef = useRef<HTMLDivElement>(null);
+//   const requestIdRef = useRef(0);
+//   /** true while the last move came from the keyboard: only then do we scroll the active row into view */
+//   const keyboardNavRef = useRef(false);
+
+//   const q = query.trim();
+//   const debouncedQuery = useDebouncedValue(q, DEBOUNCE_MS);
+//   const mode: "browse" | "hint" | "results" =
+//     q.length === 0 ? "browse" : q.length < MIN_QUERY_LENGTH ? "hint" : "results";
+//   /** the results on screen belong to what's currently typed (no one-frame "No results" flash between debounce and fetch) */
+//   const settled = debouncedQuery === q && resultsFor === q.toLowerCase();
+
+//   // focus in, lock the page behind us, give everything back on the way out
+//   useEffect(() => {
+//     inputRef.current?.focus({ preventScroll: true });
+//     const w = window as unknown as { lenis?: LenisLike; __lenis?: LenisLike };
+//     const lenis = w.lenis || w.__lenis;
+//     const prevOverflow = document.body.style.overflow;
+//     document.body.style.overflow = "hidden";
+//     lenis?.stop?.();
+//     return () => {
+//       document.body.style.overflow = prevOverflow;
+//       lenis?.start?.();
+//     };
+//   }, []);
+
+//   // --- Fetch orchestration ---------------------------------------------
+//   useEffect(() => {
+//     if (debouncedQuery.length < MIN_QUERY_LENGTH) {
+//       setResults(EMPTY_RESULTS);
+//       setResultsFor("");
+//       setIsLoading(false);
+//       return;
+//     }
+
+//     const key = debouncedQuery.toLowerCase();
+//     const cached = getCached(key);
+//     if (cached) {
+//       setResults(cached);
+//       setResultsFor(key);
+//       setIsLoading(false);
+//       setActiveIndex(0);
+//       return;
+//     }
+
+//     const thisRequestId = ++requestIdRef.current;
+//     setIsLoading(true);
+
+//     const params = { search: debouncedQuery, limit: RESULTS_PER_CATEGORY };
+
+//     Promise.allSettled([
+//       familyApi.getAll(params as any),
+//       donorApi.getAll(params as any),
+//       eventApi.getAll(params as any),
+//       donationApi.getAll(params as any), // requires `search` added to DonationFilters
+//     ]).then(([familiesRes, donorsRes, eventsRes, donationsRes]) => {
+//       if (thisRequestId !== requestIdRef.current) return; // stale response guard
+
+//       const next: CategorizedResults = {
+//         families: familiesRes.status === "fulfilled" ? unwrapList<Family>(familiesRes.value.data).map(mapFamily) : [],
+//         donors: donorsRes.status === "fulfilled" ? unwrapList<Donor>(donorsRes.value.data).map(mapDonor) : [],
+//         events: eventsRes.status === "fulfilled" ? unwrapList<Event>(eventsRes.value.data).map(mapEvent) : [],
+//         donations: donationsRes.status === "fulfilled" ? unwrapList<Donation>(donationsRes.value.data).map(mapDonation) : [],
+//       };
+
+//       setCached(key, next);
+//       setResults(next);
+//       setResultsFor(key);
+//       setIsLoading(false);
+//       setActiveIndex(0);
+//     });
+
+//     // a newer run (or unmounting) bumps the id, which discards this response
+//     return () => {
+//       requestIdRef.current++;
+//     };
+//   }, [debouncedQuery]);
+
+//   // --- What's on screen ------------------------------------------------
+//   const flatResults = useMemo(() => CATEGORY_ORDER.flatMap((cat) => results[cat]), [results]);
+
+//   const sections = useMemo<PaletteSection[]>(() => {
+//     const labelOf = (cat: CategoryKey) => t(CATEGORY_META[cat].labelKey, CATEGORY_META[cat].fallbackLabel);
+
+//     if (mode === "browse") {
+//       const out: PaletteSection[] = [];
+//       if (recent.length > 0) {
+//         out.push({
+//           id: "recent",
+//           label: t("dashboard.search.recent", "Recent"),
+//           rows: recent.map((r) => ({
+//             key: `recent-${r.category}-${r.id}`,
+//             category: r.category,
+//             title: r.title,
+//             subtitle: r.subtitle,
+//             route: r.route,
+//             remember: r,
+//           })),
+//         });
+//       }
+//       const jump = JUMP_LINKS.filter((l) => hasPermission(l.permission)).map((l) => ({
+//         key: `jump-${l.category}`,
+//         category: l.category,
+//         title: labelOf(l.category),
+//         subtitle: "",
+//         route: l.route,
+//       }));
+//       if (jump.length > 0) out.push({ id: "jump", label: t("dashboard.search.jumpTo", "Jump to"), rows: jump });
+//       return out;
+//     }
+
+//     if (mode === "results") {
+//       return CATEGORY_ORDER.filter((cat) => results[cat].length > 0).map((cat) => ({
+//         id: cat,
+//         label: labelOf(cat),
+//         rows: results[cat].map((r, i) => ({
+//           key: `${cat}-${r.id || i}`,
+//           category: cat,
+//           title: r.title,
+//           subtitle: r.subtitle,
+//           route: r.route,
+//           remember: r,
+//         })),
+//       }));
+//     }
+
+//     return [];
+//   }, [mode, recent, results, hasPermission, t]);
+
+//   const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
+//   const indexByKey = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
+//   const active = rows.length > 0 ? Math.min(activeIndex, rows.length - 1) : -1;
+//   const optionId = (row: PaletteRow) => `${uid}-opt-${row.key}`;
+
+//   useEffect(() => {
+//     if (!keyboardNavRef.current || active < 0) return;
+//     const row = rows[active];
+//     if (row) document.getElementById(optionId(row))?.scrollIntoView({ block: "nearest" });
+//     // eslint-disable-next-line react-hooks/exhaustive-deps
+//   }, [active, rows]);
+
+//   const openRow = useCallback(
+//     (row: PaletteRow) => {
+//       if (row.remember) pushRecent(row.remember);
+//       navigate(row.route);
+//       onClose();
+//     },
+//     [navigate, onClose],
+//   );
+
+//   // --- Keyboard -----------------------------------------------------------
+//   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+//     if (e.nativeEvent.isComposing) return; // Amharic / IME: Enter confirms the composition, it must not open a result
+//     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+//       e.preventDefault();
+//       if (rows.length === 0) return;
+//       keyboardNavRef.current = true;
+//       const step = e.key === "ArrowDown" ? 1 : -1;
+//       setActiveIndex((i) => (Math.min(i, rows.length - 1) + step + rows.length) % rows.length);
+//     } else if (e.key === "Enter") {
+//       e.preventDefault();
+//       if (mode === "results" && !settled) return; // rows on screen are for the previous keystroke
+//       const row = rows[active];
+//       if (row) openRow(row);
+//     }
+//   };
+
+//   // Escape closes from anywhere in the card; Tab stays inside it
+//   const onCardKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+//     if (e.key === "Escape") {
+//       if (e.nativeEvent.isComposing) return;
+//       e.preventDefault();
+//       e.stopPropagation();
+//       onClose();
+//       return;
+//     }
+//     if (e.key === "Tab") {
+//       const nodes = Array.from(cardRef.current?.querySelectorAll<HTMLElement>("input, button:not(:disabled)") ?? []);
+//       if (nodes.length === 0) return;
+//       const first = nodes[0];
+//       const last = nodes[nodes.length - 1];
+//       const current = document.activeElement as HTMLElement | null;
+//       if (e.shiftKey && current === first) {
+//         e.preventDefault();
+//         last.focus();
+//       } else if (!e.shiftKey && current === last) {
+//         e.preventDefault();
+//         first.focus();
+//       }
+//     }
+//   };
+
+//   // --- Render -------------------------------------------------------------
+//   const showSkeleton = mode === "results" && !settled && flatResults.length === 0;
+//   const showEmpty = mode === "results" && settled && flatResults.length === 0;
+//   const stale = mode === "results" && !settled && flatResults.length > 0;
+//   const hasRows = rows.length > 0 && !showSkeleton;
+
+//   return createPortal(
+//     <div className="fixed inset-0 z-[100] flex items-stretch justify-center md:items-start md:p-6 md:pt-[11vh]">
+//       <div className="absolute inset-0 bg-black/45" onMouseDown={onClose} aria-hidden="true" />
+
+//       <div
+//         ref={cardRef}
+//         role="dialog"
+//         aria-modal="true"
+//         aria-label={t("dashboard.search.dialogLabel", "Search")}
+//         onKeyDown={onCardKeyDown}
+//         className="relative flex w-full flex-col overflow-hidden bg-popover pt-[env(safe-area-inset-top)] text-popover-foreground md:max-h-[min(72vh,600px)] md:max-w-[640px] md:rounded-2xl md:border md:border-border md:pt-0 md:shadow-[0_30px_80px_-24px_rgba(0,0,0,0.6)] md:ring-1 md:ring-foreground/5"
+//       >
+//         {/* input */}
+//         <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+//           <Search className="h-[18px] w-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
+//           <input
+//             ref={inputRef}
+//             type="text"
+//             role="combobox"
+//             aria-expanded={hasRows}
+//             aria-controls={listId}
+//             aria-autocomplete="list"
+//             aria-activedescendant={hasRows && active >= 0 ? optionId(rows[active]) : undefined}
+//             autoComplete="off"
+//             autoCapitalize="off"
+//             spellCheck={false}
+//             enterKeyHint="go"
+//             value={query}
+//             onChange={(e) => {
+//               keyboardNavRef.current = false;
+//               setQuery(e.target.value);
+//               setActiveIndex(0);
+//             }}
+//             onKeyDown={onInputKeyDown}
+//             placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//             className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
+//           />
+//           {isLoading && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />}
+//           {!isLoading && query && (
+//             <button
+//               type="button"
+//               onClick={() => {
+//                 setQuery("");
+//                 setActiveIndex(0);
+//                 inputRef.current?.focus();
+//               }}
+//               aria-label={t("dashboard.search.clear", "Clear search")}
+//               className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//             >
+//               <X className="h-4 w-4" />
+//             </button>
+//           )}
+//           <button
+//             type="button"
+//             onClick={onClose}
+//             aria-label={t("dashboard.search.close", "Close search")}
+//             className="shrink-0 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+//           >
+//             <span className="px-1 md:hidden">{t("dashboard.search.cancel", "Cancel")}</span>
+//             <span className="hidden md:inline-flex">
+//               <Kbd>Esc</Kbd>
+//             </span>
+//           </button>
+//         </div>
+
+//         {/* body */}
+//         <div
+//           data-lenis-prevent
+//           className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 [scrollbar-width:thin]"
+//         >
+//           {mode === "hint" && (
+//             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+//               {t("dashboard.search.minChars", `Keep typing (${MIN_QUERY_LENGTH}+ characters)...`)}
+//             </p>
+//           )}
+
+//           {showSkeleton && (
+//             <div className="space-y-1" aria-hidden="true">
+//               {[0, 1, 2, 3].map((i) => (
+//                 <div key={i} className="flex items-center gap-3 px-3 py-2.5">
+//                   <div className="h-9 w-9 shrink-0 animate-pulse rounded-xl bg-muted" />
+//                   <div className="flex-1 space-y-2">
+//                     <div className="h-3.5 w-2/3 animate-pulse rounded bg-muted" />
+//                     <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+//                   </div>
+//                 </div>
+//               ))}
+//             </div>
+//           )}
+
+//           {showEmpty && (
+//             <div className="px-3 py-10 text-center">
+//               <SearchX className="mx-auto mb-3 h-6 w-6 text-muted-foreground" aria-hidden="true" />
+//               <p className="text-sm font-medium text-foreground">
+//                 {t("dashboard.search.noResults", `No results for "${q}"`)}
+//               </p>
+//               <p className="mt-1 text-xs text-muted-foreground">
+//                 {t("dashboard.search.noResultsHint", "Try a name, a family code or an event title.")}
+//               </p>
+//             </div>
+//           )}
+
+//           {hasRows && (
+//             <div id={listId} role="listbox" aria-label={t("dashboard.search.dialogLabel", "Search")} className={cn(stale && "opacity-60")}>
+//               {sections.map((section) => (
+//                 <div key={section.id} role="group" aria-labelledby={`${uid}-g-${section.id}`}>
+//                   <div
+//                     id={`${uid}-g-${section.id}`}
+//                     className="px-3 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+//                   >
+//                     {section.label}
+//                   </div>
+//                   {section.rows.map((row) => {
+//                     const index = indexByKey.get(row.key) ?? -1;
+//                     const isActive = index === active;
+//                     const meta = CATEGORY_META[row.category];
+//                     const Icon = meta.icon;
+//                     return (
+//                       <div
+//                         key={row.key}
+//                         id={optionId(row)}
+//                         role="option"
+//                         aria-selected={isActive}
+//                         onMouseDown={(e) => e.preventDefault() /* keep focus in the input */}
+//                         onMouseMove={() => {
+//                           keyboardNavRef.current = false;
+//                           if (index !== active) setActiveIndex(index);
+//                         }}
+//                         onClick={() => openRow(row)}
+//                         className={cn(
+//                           "relative flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5",
+//                           isActive &&
+//                             "bg-foreground/[0.06] before:absolute before:left-0 before:top-1/2 before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-r-full before:bg-primary",
+//                         )}
+//                       >
+//                         <div className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl", meta.iconBg)}>
+//                           <Icon className={cn("h-4 w-4", meta.iconColor)} aria-hidden="true" />
+//                         </div>
+//                         <div className="min-w-0 flex-1">
+//                           <p className="truncate text-sm font-medium text-foreground">
+//                             <HighlightedText text={row.title} query={mode === "results" ? debouncedQuery : ""} />
+//                           </p>
+//                           {row.subtitle && <p className="truncate text-xs text-muted-foreground">{row.subtitle}</p>}
+//                         </div>
+//                         {isActive && (
+//                           <CornerDownLeft
+//                             className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground md:block"
+//                             aria-hidden="true"
+//                           />
+//                         )}
+//                       </div>
+//                     );
+//                   })}
+//                 </div>
+//               ))}
+//             </div>
+//           )}
+
+//           {/* screen readers hear the count once the list has caught up with the typing */}
+//           <div className="sr-only" aria-live="polite">
+//             {mode === "results" && settled
+//               ? t("dashboard.search.resultCount", { defaultValue: "{{count}} results", count: flatResults.length })
+//               : ""}
+//           </div>
+//         </div>
+
+//         {/* key hints (desktop) */}
+//         <div className="hidden shrink-0 items-center gap-4 border-t border-border px-4 py-2.5 text-xs text-muted-foreground md:flex">
+//           <span className="inline-flex items-center gap-1.5">
+//             <Kbd>↑</Kbd>
+//             <Kbd>↓</Kbd>
+//             {t("dashboard.search.hintNavigate", "Navigate")}
+//           </span>
+//           <span className="inline-flex items-center gap-1.5">
+//             <Kbd>
+//               <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+//             </Kbd>
+//             {t("dashboard.search.hintOpen", "Open")}
+//           </span>
+//         </div>
+//       </div>
+//     </div>,
+//     document.body,
+//   );
+// }
+
+// // ---------------------------------------------------------------------------
+// // Header trigger
+// // ---------------------------------------------------------------------------
+// interface GlobalSearchBarProps {
+//   className?: string;
+// }
+
+// const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
+//   const { t } = useTranslation();
+//   const [open, setOpen] = useState(false);
+//   const triggerRef = useRef<HTMLButtonElement>(null);
+//   const wasOpen = useRef(false);
+
+//   const close = useCallback(() => setOpen(false), []);
+
+//   // Cmd/Ctrl+K toggles the palette from anywhere
+//   useEffect(() => {
+//     function handleShortcut(e: KeyboardEvent) {
+//       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+//         e.preventDefault();
+//         setOpen((o) => !o);
+//       }
+//     }
+//     document.addEventListener("keydown", handleShortcut);
+//     return () => document.removeEventListener("keydown", handleShortcut);
+//   }, []);
+
+//   // give focus back to the trigger when the palette closes
+//   useEffect(() => {
+//     if (!open && wasOpen.current) triggerRef.current?.focus({ preventScroll: true });
+//     wasOpen.current = open;
+//   }, [open]);
+
+//   const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+//   return (
+//     <>
+//       <button
+//         ref={triggerRef}
+//         type="button"
+//         onClick={() => setOpen(true)}
+//         aria-haspopup="dialog"
+//         aria-expanded={open}
+//         aria-keyshortcuts="Control+K Meta+K"
+//         aria-label={t("dashboard.search.open", "Search")}
+//         className={cn(
+//           "flex h-9 w-28 items-center gap-2 rounded-full bg-foreground/[0.05] px-3.5 text-left ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,transform] duration-150 hover:bg-foreground/[0.07] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
+//           className,
+//         )}
+//       >
+//         <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+//         <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+//           <span className="md:hidden">{t("dashboard.search.mobileTrigger", "Search")}</span>
+//           <span className="hidden md:inline">
+//             {t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//           </span>
+//         </span>
+//         <span className="hidden shrink-0 items-center gap-1 lg:inline-flex" aria-hidden="true">
+//           <Kbd>{isMac ? "⌘" : "Ctrl"}</Kbd>
+//           <Kbd>K</Kbd>
+//         </span>
+//       </button>
+
+//       {open && <SearchPalette onClose={close} />}
+//     </>
+//   );
+// };
+
+// export default GlobalSearchBar;
+
+// import {
+//   useCallback,
+//   useEffect,
+//   useId,
+//   useLayoutEffect,
+//   useMemo,
+//   useRef,
+//   useState,
+//   useSyncExternalStore,
+// } from "react";
+// import type {
+//   AnimationEvent as ReactAnimationEvent,
+//   ChangeEvent,
+//   KeyboardEvent as ReactKeyboardEvent,
+//   MouseEvent as ReactMouseEvent,
+//   PointerEvent as ReactPointerEvent,
+//   ReactNode,
+// } from "react";
+// import { createPortal } from "react-dom";
+// import { Link, useNavigate } from "react-router-dom";
+// import { useTranslation } from "react-i18next";
+// import {
+//   Calendar,
+//   ChevronRight,
+//   CloudOff,
+//   CornerDownLeft,
+//   FileText,
+//   Gift,
+//   HandHeart,
+//   LayoutDashboard,
+//   RefreshCw,
+//   Search,
+//   SearchX,
+//   Settings,
+//   Users,
+//   UsersRound,
+//   X,
+//   type LucideIcon,
+// } from "lucide-react";
+// import { familyApi, donorApi, eventApi, donationApi } from "@/services/api.service";
+// import type { Family, Donor, Event, Donation } from "@/types/api";
+// import { useAuth } from "@/contexts/AuthContext";
+// import { cn } from "@/lib/utils";
+// import "./global-search.css";
+
+// /* ════════════════════════════════════════════════════════════════════════════
+//    Global search = a trigger pill in the header + a command palette.
+
+//    · The pill looks and sizes exactly like before; it just opens the palette.
+//    · Ctrl/⌘+K toggles it from anywhere. "/" opens it when you are not typing in a field.
+//    · The selection is the rail's lantern: one pebble that glides between rows on the compositor
+//      (arrow keys < 90ms, snaps while a key is held). A new list never makes it travel.
+//    · Scope chips: All / Families / Donors / Events / Donations. Tab and Shift+Tab cycle them,
+//      Backspace on an empty field leaves a scope. A scoped search asks ONE endpoint for more rows
+//      instead of four endpoints for a few.
+//    · Section names are matched locally: "don" offers Donors and Donations at once, with no network.
+//      Enter on a record while results are still in flight queues itself and opens the top match the
+//      moment it lands.
+//    · Rows are real links: Ctrl/⌘+Enter, Ctrl/⌘-click and middle-click open a new tab.
+//    · One surface, two shapes. ≥768px: a centred card with NO open/close animation (keyboard-first,
+//      used constantly). Below: a bottom sheet that slides, can be dragged away by its grabber and
+//      follows the on-screen keyboard (visualViewport).
+//    · Rendered in a portal: the header's intro animation puts a transform on its wrappers, which would
+//      otherwise pin a `fixed` overlay inside the header.
+//    ════════════════════════════════════════════════════════════════════════════ */
+
+// // ---------------------------------------------------------------------------
+// // Types
+// // ---------------------------------------------------------------------------
+// type CategoryKey = "families" | "donors" | "events" | "donations";
+// type Scope = "all" | CategoryKey;
+// type Tone = "primary" | "success" | "info" | "warning" | "neutral";
+
+// interface NormalizedResult {
+//   id: string;
+//   category: CategoryKey;
+//   title: string;
+//   /** "a · b": split into meta parts when drawn */
+//   subtitle: string;
+//   /** right-aligned figure (money) */
+//   trailing?: string;
+//   route: string;
+// }
+
+// type CategorizedResults = Record<CategoryKey, NormalizedResult[]>;
+
+// interface SearchState {
+//   /** lower-cased query these results belong to ("" = nothing yet) */
+//   q: string;
+//   scope: Scope;
+//   results: CategorizedResults;
+//   /** endpoints that rejected: shown as a notice, and never cached */
+//   failed: CategoryKey[];
+// }
+
+// /** One selectable line in the palette. */
+// interface PaletteRow {
+//   key: string;
+//   /** go = a section matched locally, recent = stored in this tab, record = from the API */
+//   kind: "go" | "recent" | "record";
+//   tone: Tone;
+//   icon: LucideIcon;
+//   title: string;
+//   meta: string[];
+//   trailing?: string;
+//   route: string;
+//   /** set on rows that represent a record, so opening them lands in "Recent" */
+//   remember?: NormalizedResult;
+// }
+
+// interface PaletteSection {
+//   id: string;
+//   kind: "recent" | "go" | "records";
+//   label: string;
+//   rows: PaletteRow[];
+//   category?: CategoryKey;
+//   count?: number;
+//   /** the endpoint returned a full page, so there is probably more behind "See all" */
+//   more?: boolean;
+// }
+
+// // ---------------------------------------------------------------------------
+// // Tunables: the knobs that control how much load this puts on the API
+// // ---------------------------------------------------------------------------
+// const DEBOUNCE_MS = 250;
+// const MIN_QUERY_LENGTH = 2;
+// const RESULTS_PER_CATEGORY = 5;
+// /** a scope hits one endpoint, so it can afford a longer page */
+// const SCOPED_LIMIT = 12;
+// const CACHE_TTL_MS = 60_000;
+// const CACHE_MAX_ENTRIES = 50;
+// const RECENT_MAX = 5;
+// /** sessionStorage, not localStorage: these are beneficiary/donor names, so they die with the tab. */
+// const RECENT_KEY = "amana-search-recent";
+
+// // ---------------------------------------------------------------------------
+// // Tunables: motion and layout
+// // ---------------------------------------------------------------------------
+// const MOBILE_QUERY = "(max-width: 767px)";
+// /** lantern glide: arrows stay near-imperceptible, the mouse gets a touch more */
+// const GLIDE_KEY_MIN_MS = 60;
+// const GLIDE_KEY_MAX_MS = 90;
+// const GLIDE_POINTER_MIN_MS = 100;
+// const GLIDE_POINTER_MAX_MS = 150;
+// /** sheet drag: dismiss past a quarter of its height (capped), or on a real flick that has moved a little.
+//  *  0.11 px/ms is a toast's threshold; a sheet that holds a text field gets the drawer one, 0.4 (as in Vaul). */
+// const DRAG_DISMISS_MAX_PX = 140;
+// const DRAG_FLICK_PX_PER_MS = 0.4;
+// const DRAG_FLICK_MIN_PX = 24;
+// const DRAG_RUBBER_MAX_PX = 14;
+// /** matches the sheet-out animation (200ms) with room to spare, in case animationend never comes */
+// const EXIT_FALLBACK_MS = 320;
+// /** sticky group header height: what a row scrolled into view must clear */
+// const HEADER_CLEARANCE = 34;
+
+// // Adjust to match your actual router paths
+// const ROUTE_BUILDERS: Record<CategoryKey, (id: string) => string> = {
+//   families: (id) => `/dashboard/families/${id}`,
+//   donors: (id) => `/dashboard/donors/${id}`,
+//   events: (id) => `/dashboard/events/${id}`,
+//   donations: (id) => `/dashboard/donations/${id}`,
+// };
+
+// const CATEGORY_ORDER: CategoryKey[] = ["families", "donors", "events", "donations"];
+// const SCOPES: Scope[] = ["all", ...CATEGORY_ORDER];
+
+// const EMPTY_RESULTS: CategorizedResults = {
+//   families: [],
+//   donors: [],
+//   events: [],
+//   donations: [],
+// };
+// const EMPTY_SEARCH: SearchState = { q: "", scope: "all", results: EMPTY_RESULTS, failed: [] };
+
+// const TONES: Record<Tone, { color: string; bg: string }> = {
+//   primary: { color: "text-primary", bg: "bg-primary/10" },
+//   success: { color: "text-success", bg: "bg-success/10" },
+//   info: { color: "text-info", bg: "bg-info/10" },
+//   warning: { color: "text-warning", bg: "bg-warning/10" },
+//   neutral: { color: "text-foreground/70", bg: "bg-foreground/[0.06]" },
+// };
+
+// /** Same icons as the rail, so a section looks the same in the palette as it does in the nav. */
+// const CATEGORY_META: Record<
+//   CategoryKey,
+//   {
+//     labelKey: string;
+//     fallbackLabel: string;
+//     placeholderKey: string;
+//     placeholderFallback: string;
+//     icon: LucideIcon;
+//     tone: Tone;
+//   }
+// > = {
+//   families: {
+//     labelKey: "dashboard.search.families",
+//     fallbackLabel: "Families",
+//     placeholderKey: "dashboard.search.placeholderFamilies",
+//     placeholderFallback: "Search families...",
+//     icon: UsersRound,
+//     tone: "primary",
+//   },
+//   donors: {
+//     labelKey: "dashboard.search.donors",
+//     fallbackLabel: "Donors",
+//     placeholderKey: "dashboard.search.placeholderDonors",
+//     placeholderFallback: "Search donors...",
+//     icon: HandHeart,
+//     tone: "success",
+//   },
+//   events: {
+//     labelKey: "dashboard.search.events",
+//     fallbackLabel: "Events",
+//     placeholderKey: "dashboard.search.placeholderEvents",
+//     placeholderFallback: "Search events...",
+//     icon: Calendar,
+//     tone: "info",
+//   },
+//   donations: {
+//     labelKey: "dashboard.search.donations",
+//     fallbackLabel: "Donations",
+//     placeholderKey: "dashboard.search.placeholderDonations",
+//     placeholderFallback: "Search donations...",
+//     icon: Gift,
+//     tone: "warning",
+//   },
+// };
+
+// interface Destination {
+//   id: string;
+//   labelKey: string;
+//   fallback: string;
+//   icon: LucideIcon;
+//   route: string;
+//   permission: string | null;
+//   tone: Tone;
+//   /** set when the section is also a searchable category (it follows the scope) */
+//   category?: CategoryKey;
+// }
+
+// /** Everywhere the rail goes, plus Settings: same routes, permissions and label keys as DashboardSidebar2. */
+// const DESTINATIONS: Destination[] = [
+//   { id: "dashboard", labelKey: "dashboard.sidebar.dashboard", fallback: "Dashboard", icon: LayoutDashboard, route: "/dashboard", permission: null, tone: "neutral" },
+//   { id: "families", labelKey: "dashboard.sidebar.families", fallback: "Families", icon: UsersRound, route: "/dashboard/families", permission: "families:read", tone: "primary", category: "families" },
+//   { id: "donors", labelKey: "dashboard.sidebar.donors", fallback: "Donors", icon: HandHeart, route: "/dashboard/donors", permission: "donors:read", tone: "success", category: "donors" },
+//   { id: "donations", labelKey: "dashboard.sidebar.donations", fallback: "Donations", icon: Gift, route: "/dashboard/donations", permission: "donations:read", tone: "warning", category: "donations" },
+//   { id: "events", labelKey: "dashboard.sidebar.events", fallback: "Events", icon: Calendar, route: "/dashboard/events", permission: "events:read", tone: "info", category: "events" },
+//   { id: "reports", labelKey: "dashboard.sidebar.reports", fallback: "Reports", icon: FileText, route: "/dashboard/reports", permission: "reports:view", tone: "neutral" },
+//   { id: "users", labelKey: "dashboard.sidebar.users", fallback: "Users", icon: Users, route: "/dashboard/users", permission: "users:manage", tone: "neutral" },
+//   { id: "settings", labelKey: "dashboard.sidebar.settings", fallback: "Settings", icon: Settings, route: "/dashboard/settings", permission: null, tone: "neutral" },
+// ];
+
+// /** What each key lights up in the footer's keycaps. */
+// const KEYCAP: Record<string, string> = {
+//   ArrowUp: "up",
+//   ArrowDown: "down",
+//   Enter: "enter",
+//   Tab: "tab",
+// };
+
+// const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+// // ---------------------------------------------------------------------------
+// // Module-level cache: survives remounts, doesn't trigger re-renders itself.
+// // TTL + size cap, oldest entry evicted first. Keys are `${scope}|${lower-cased query}`.
+// // ---------------------------------------------------------------------------
+// const searchCache = new Map<string, { data: CategorizedResults; timestamp: number }>();
+
+// function getCached(key: string): CategorizedResults | null {
+//   const hit = searchCache.get(key);
+//   if (!hit) return null;
+//   if (Date.now() - hit.timestamp > CACHE_TTL_MS) {
+//     searchCache.delete(key);
+//     return null;
+//   }
+//   return hit.data;
+// }
+
+// function setCached(key: string, data: CategorizedResults) {
+//   if (searchCache.size >= CACHE_MAX_ENTRIES) {
+//     const oldestKey = searchCache.keys().next().value;
+//     if (oldestKey) searchCache.delete(oldestKey);
+//   }
+//   searchCache.set(key, { data, timestamp: Date.now() });
+// }
+
+// // ---------------------------------------------------------------------------
+// // Recent records (this tab only)
+// // ---------------------------------------------------------------------------
+
+// /** Validates what comes back from storage; the route check keeps tampered data from navigating off-app. */
+// const isStoredResult = (v: unknown): v is NormalizedResult => {
+//   const r = v as Partial<NormalizedResult> | null;
+//   return (
+//     !!r &&
+//     typeof r.id === "string" &&
+//     typeof r.title === "string" &&
+//     typeof r.subtitle === "string" &&
+//     (r.trailing === undefined || typeof r.trailing === "string") &&
+//     typeof r.route === "string" &&
+//     r.route.startsWith("/dashboard/") &&
+//     CATEGORY_ORDER.includes(r.category as CategoryKey)
+//   );
+// };
+
+// function readRecent(): NormalizedResult[] {
+//   try {
+//     const raw = sessionStorage.getItem(RECENT_KEY);
+//     const parsed: unknown = raw ? JSON.parse(raw) : [];
+//     return Array.isArray(parsed) ? parsed.filter(isStoredResult).slice(0, RECENT_MAX) : [];
+//   } catch {
+//     return [];
+//   }
+// }
+
+// function pushRecent(entry: NormalizedResult) {
+//   const next = [entry, ...readRecent().filter((r) => !(r.category === entry.category && r.id === entry.id))].slice(
+//     0,
+//     RECENT_MAX,
+//   );
+//   try {
+//     sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
+//   } catch {
+//     /* storage unavailable — recents just won't persist */
+//   }
+// }
+
+// /** Call on sign-out so the next person on this tab doesn't inherit cached results or recents. */
+// export function clearSearchState() {
+//   searchCache.clear();
+//   try {
+//     sessionStorage.removeItem(RECENT_KEY);
+//   } catch {
+//     /* ignore */
+//   }
+// }
+
+// // ---------------------------------------------------------------------------
+// // Small hooks
+// // ---------------------------------------------------------------------------
+// function useDebouncedValue<T>(value: T, delayMs: number): T {
+//   const [debounced, setDebounced] = useState(value);
+//   useEffect(() => {
+//     const timer = setTimeout(() => setDebounced(value), delayMs);
+//     return () => clearTimeout(timer);
+//   }, [value, delayMs]);
+//   return debounced;
+// }
+
+// /** Correct on the very first render (the palette is a card or a sheet from its first frame). */
+// function useMediaQuery(query: string): boolean {
+//   return useSyncExternalStore(
+//     (onChange) => {
+//       const mql = window.matchMedia(query);
+//       mql.addEventListener("change", onChange);
+//       return () => mql.removeEventListener("change", onChange);
+//     },
+//     () => window.matchMedia(query).matches,
+//     () => false,
+//   );
+// }
+
+// const reducedMotion = () =>
+//   typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// /** Enter that confirms an IME composition (Amharic, Japanese, ...) must not open a result. keyCode 229 is Safari's tell. */
+// const isImeEvent = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.keyCode === 229;
+
+// const isEditableTarget = (target: EventTarget | null) => {
+//   const el = target as HTMLElement | null;
+//   if (!el || !el.tagName) return false;
+//   if (el.isContentEditable) return true;
+//   const role = el.getAttribute("role");
+//   return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || role === "textbox" || role === "combobox";
+// };
+
+// // ---------------------------------------------------------------------------
+// // One typed place to handle "does this record use `id` or `_id`" instead of
+// // casting to `any` per call site. Family/Donor/Donation types only declare
+// // `id`, but Mongo's default is `_id` — this covers whichever actually shows
+// // up without losing type safety everywhere else on the object.
+// // ---------------------------------------------------------------------------
+// function extractId(record: { id?: string; _id?: string }): string {
+//   return record._id ?? record.id ?? "";
+// }
+
+// // ---------------------------------------------------------------------------
+// // Normalizes both response shapes your backend actually sends: a raw array
+// // (what /families, /donors, /donations currently return) or { data: [...] }
+// // (what the types claim). The nested-array case is unverified — I haven't
+// // seen a route return [{ data, pagination }] anywhere; keeping it since it
+// // may be covering something real, but worth confirming.
+// // ---------------------------------------------------------------------------
+// function unwrapList<T>(raw: unknown): T[] {
+//   if (Array.isArray(raw)) {
+//     if (raw.length === 1 && raw[0] && typeof raw[0] === "object" && "data" in raw[0] && Array.isArray((raw[0] as any).data)) {
+//       return (raw[0] as any).data;
+//     }
+//     return raw as T[];
+//   }
+//   if (raw && typeof raw === "object" && Array.isArray((raw as any).data)) {
+//     return (raw as any).data;
+//   }
+//   return [];
+// }
+
+// function formatCurrency(amount: number | undefined, currency = "ETB"): string {
+//   if (amount == null) return "";
+//   try {
+//     return new Intl.NumberFormat(undefined, {
+//       style: "currency",
+//       currency,
+//       maximumFractionDigits: 0,
+//     }).format(amount);
+//   } catch {
+//     return `${amount} ${currency}`;
+//   }
+// }
+
+// // ---------------------------------------------------------------------------
+// // Per-category normalizers. Money moves to `trailing` so it lines up in a column.
+// // ---------------------------------------------------------------------------
+// function mapFamily(f: Family): NormalizedResult {
+//   const id = extractId(f);
+//   return {
+//     id,
+//     category: "families",
+//     title: f.familyName || "",
+//     subtitle: [f.familyCode, f.region].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.families(id),
+//   };
+// }
+
+// function mapDonor(d: Donor): NormalizedResult {
+//   const id = extractId(d);
+//   return {
+//     id,
+//     category: "donors",
+//     title: d.isAnonymous ? "Anonymous donor" : d.name || "",
+//     subtitle: d.donorType ?? "",
+//     trailing: d.totalDonated ? formatCurrency(d.totalDonated) : undefined,
+//     route: ROUTE_BUILDERS.donors(id),
+//   };
+// }
+
+// function mapEvent(e: Event): NormalizedResult {
+//   const id = extractId(e);
+//   return {
+//     id,
+//     category: "events",
+//     title: e.title,
+//     subtitle: [e.eventType?.replace(/_/g, " "), e.status].filter(Boolean).join(" · "),
+//     route: ROUTE_BUILDERS.events(id),
+//   };
+// }
+
+// function mapDonation(don: Donation): NormalizedResult {
+//   // Backend stores/searches a flat `donorName` on the Donation document
+//   // itself; the TS interface only declares a nested `donor?: Donor`.
+//   const donorName = (don as any).donorName || don.donor?.name || "Unknown donor";
+//   const id = extractId(don);
+//   return {
+//     id,
+//     category: "donations",
+//     title: donorName,
+//     subtitle: [don.status, don.receivedAt ? new Date(don.receivedAt).toLocaleDateString() : null]
+//       .filter(Boolean)
+//       .join(" · "),
+//     trailing: formatCurrency(don.amount, don.currency) || undefined,
+//     route: ROUTE_BUILDERS.donations(id),
+//   };
+// }
+
+// type LoaderParams = { search: string; limit: number };
+
+// /** One loader per endpoint, so a scope can call just the one it needs. */
+// const LOADERS: Record<CategoryKey, (p: LoaderParams) => Promise<NormalizedResult[]>> = {
+//   families: async (p) => unwrapList<Family>((await familyApi.getAll(p as any)).data).map(mapFamily),
+//   donors: async (p) => unwrapList<Donor>((await donorApi.getAll(p as any)).data).map(mapDonor),
+//   events: async (p) => unwrapList<Event>((await eventApi.getAll(p as any)).data).map(mapEvent),
+//   donations: async (p) => unwrapList<Donation>((await donationApi.getAll(p as any)).data).map(mapDonation), // requires `search` added to DonationFilters
+// };
+
+// const subtitleParts = (subtitle: string) =>
+//   subtitle
+//     .split(" · ")
+//     .map((s) => s.trim())
+//     .filter(Boolean);
+
+// function HighlightedText({ text, query }: { text: string; query: string }) {
+//   if (!text) return null;
+//   const needle = query.trim();
+//   if (!needle) return <>{text}</>;
+//   const idx = text.toLowerCase().indexOf(needle.toLowerCase());
+//   if (idx === -1) return <>{text}</>;
+//   return (
+//     <>
+//       {text.slice(0, idx)}
+//       <mark className="rounded-[3px] bg-primary/15 text-inherit">{text.slice(idx, idx + needle.length)}</mark>
+//       {text.slice(idx + needle.length)}
+//     </>
+//   );
+// }
+
+// const Kbd = ({ children, k }: { children: ReactNode; k?: string }) => (
+//   <kbd
+//     data-k={k}
+//     className="gsp-kbd inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-border bg-foreground/[0.04] px-1.5 text-[10px] font-medium leading-none text-muted-foreground"
+//   >
+//     {children}
+//   </kbd>
+// );
+
+// const formatCount = (n: number, cap: number) => (n >= cap ? `${n}+` : `${n}`);
+
+// // ---------------------------------------------------------------------------
+// // The palette
+// // ---------------------------------------------------------------------------
+// type LenisLike = { stop?: () => void; start?: () => void };
+
+// interface DragState {
+//   id: number;
+//   startY: number;
+//   lastY: number;
+//   lastT: number;
+//   v: number;
+//   dy: number;
+// }
+
+// interface PaletteProps {
+//   /** the sheet is on its way out: it stays mounted until its exit animation ends */
+//   closing: boolean;
+//   /** animated = play the sheet-out first; otherwise unmount at once */
+//   onClose: (animated: boolean) => void;
+//   onExited: () => void;
+// }
+
+// function SearchPalette({ closing, onClose, onExited }: PaletteProps) {
+//   const { t } = useTranslation();
+//   const navigate = useNavigate();
+//   const { hasPermission } = useAuth();
+//   const isMobile = useMediaQuery(MOBILE_QUERY);
+//   const uid = useId();
+//   const listId = `${uid}-list`;
+//   const optionId = useCallback((key: string) => `${uid}-opt-${key}`, [uid]);
+
+//   const [query, setQuery] = useState("");
+//   const [scope, setScope] = useState<Scope>("all");
+//   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH);
+//   const [activeIndex, setActiveIndex] = useState(0);
+//   const [retryNonce, setRetryNonce] = useState(0);
+//   /** a retry is running: the old (partial) answer stays on screen, but it no longer counts as the answer */
+//   const [retrying, setRetrying] = useState(false);
+//   const [queued, setQueued] = useState(false);
+//   const [recent] = useState<NormalizedResult[]>(readRecent);
+
+//   const rootRef = useRef<HTMLDivElement>(null);
+//   const scrimRef = useRef<HTMLDivElement>(null);
+//   const cardRef = useRef<HTMLDivElement>(null);
+//   const inputRef = useRef<HTMLInputElement>(null);
+//   const chipsRef = useRef<HTMLDivElement>(null);
+//   const bodyRef = useRef<HTMLDivElement>(null);
+//   const listRef = useRef<HTMLDivElement>(null);
+//   const lanternRef = useRef<HTMLDivElement>(null);
+//   const footRef = useRef<HTMLDivElement>(null);
+//   const chipRefs = useRef<Partial<Record<Scope, HTMLButtonElement | null>>>({});
+//   const requestIdRef = useRef(0);
+//   const queuedRef = useRef(false);
+//   /** who moved the selection last: decides the glide time and whether the list scrolls to follow it */
+//   const navSourceRef = useRef<"key" | "key-repeat" | "pointer">("pointer");
+//   const lastPointerRef = useRef({ x: -1, y: -1 });
+//   const placedRef = useRef({ placed: false, y: 0, signature: "" });
+//   const dragRef = useRef<DragState | null>(null);
+
+//   const q = query.trim();
+//   const qLower = q.toLowerCase();
+//   const debouncedQuery = useDebouncedValue(q, DEBOUNCE_MS);
+//   const mode: "browse" | "hint" | "results" =
+//     q.length === 0 ? "browse" : q.length < MIN_QUERY_LENGTH ? "hint" : "results";
+//   /** these results are for the text on screen, whatever the scope */
+//   const sameQuery = search.q === qLower;
+//   /** ...and for the scope too, and the debounce has caught up (no one-frame "No results" flash) */
+//   const settled = mode === "results" && !retrying && debouncedQuery === q && sameQuery && search.scope === scope;
+//   const pending = mode === "results" && !settled;
+//   const recordsFresh = settled || sameQuery;
+
+//   // focus in, lock the page behind us, give everything back on the way out
+//   useLayoutEffect(() => {
+//     inputRef.current?.focus({ preventScroll: true });
+//   }, []);
+
+//   useEffect(() => {
+//     const w = window as unknown as { lenis?: LenisLike; __lenis?: LenisLike };
+//     const lenis = w.lenis || w.__lenis;
+//     const prevOverflow = document.body.style.overflow;
+//     document.body.style.overflow = "hidden";
+//     lenis?.stop?.();
+//     return () => {
+//       document.body.style.overflow = prevOverflow;
+//       lenis?.start?.();
+//     };
+//   }, []);
+
+//   // Phones: the sheet lives in the *visual* viewport, so it sits right on top of the on-screen keyboard
+//   // instead of hiding behind it. Written straight onto the root (no CSS variable: those inherit, and
+//   // every descendant would restyle on each resize).
+//   useLayoutEffect(() => {
+//     const root = rootRef.current;
+//     const vv = typeof window !== "undefined" ? window.visualViewport : null;
+//     if (!root || !vv || !isMobile) return;
+//     const sync = () => {
+//       root.style.top = `${vv.offsetTop}px`;
+//       root.style.height = `${vv.height}px`;
+//       root.style.bottom = "auto";
+//       root.dataset.kb = window.innerHeight - vv.height > 120 ? "true" : "false";
+//     };
+//     sync();
+//     vv.addEventListener("resize", sync);
+//     vv.addEventListener("scroll", sync);
+//     return () => {
+//       vv.removeEventListener("resize", sync);
+//       vv.removeEventListener("scroll", sync);
+//       root.style.top = "";
+//       root.style.height = "";
+//       root.style.bottom = "";
+//       delete root.dataset.kb;
+//     };
+//   }, [isMobile]);
+
+//   // the sheet stays mounted for its exit animation; this makes sure it always leaves
+//   useEffect(() => {
+//     if (!closing) return;
+//     const id = window.setTimeout(onExited, EXIT_FALLBACK_MS);
+//     return () => window.clearTimeout(id);
+//   }, [closing, onExited]);
+
+//   // --- Queued Enter -------------------------------------------------------
+//   const dequeue = useCallback(() => {
+//     if (!queuedRef.current) return;
+//     queuedRef.current = false;
+//     setQueued(false);
+//   }, []);
+
+//   // --- Fetch orchestration ---------------------------------------------
+//   useEffect(() => {
+//     if (debouncedQuery.length < MIN_QUERY_LENGTH) {
+//       setRetrying(false);
+//       setSearch(EMPTY_SEARCH);
+//       return;
+//     }
+
+//     const qKey = debouncedQuery.toLowerCase();
+//     const cacheKey = `${scope}|${qKey}`;
+//     const cached = getCached(cacheKey);
+//     if (cached) {
+//       setRetrying(false);
+//       setSearch({ q: qKey, scope, results: cached, failed: [] });
+//       setActiveIndex(0);
+//       return;
+//     }
+
+//     const thisRequestId = ++requestIdRef.current;
+//     const cats = scope === "all" ? CATEGORY_ORDER : [scope];
+//     const params = { search: debouncedQuery, limit: scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT };
+
+//     Promise.allSettled(cats.map((cat) => LOADERS[cat](params))).then((outcomes) => {
+//       if (thisRequestId !== requestIdRef.current) return; // stale response guard
+
+//       const next: CategorizedResults = { ...EMPTY_RESULTS };
+//       const failed: CategoryKey[] = [];
+//       outcomes.forEach((outcome, i) => {
+//         if (outcome.status === "fulfilled") next[cats[i]] = outcome.value;
+//         else failed.push(cats[i]);
+//       });
+
+//       // a failed endpoint is not "no results", so a partial answer is never cached
+//       if (failed.length === 0) setCached(cacheKey, next);
+//       setRetrying(false);
+//       setSearch({ q: qKey, scope, results: next, failed });
+//       setActiveIndex(0);
+//     });
+
+//     // a newer run (or unmounting) bumps the id, which discards this response
+//     return () => {
+//       requestIdRef.current++;
+//     };
+//   }, [debouncedQuery, scope, retryNonce]);
+
+//   // --- What's on screen ------------------------------------------------
+//   const labelOf = useCallback(
+//     (cat: CategoryKey) => t(CATEGORY_META[cat].labelKey, CATEGORY_META[cat].fallbackLabel),
+//     [t],
+//   );
+
+//   const destinations = useMemo(
+//     () =>
+//       DESTINATIONS.filter((d) => d.permission === null || hasPermission(d.permission)).map((d) => ({
+//         ...d,
+//         label: t(d.labelKey, d.fallback),
+//       })),
+//     [hasPermission, t],
+//   );
+
+//   const sections = useMemo<PaletteSection[]>(() => {
+//     const inScope = (cat?: CategoryKey) => scope === "all" || cat === scope;
+//     const jumpLabel = t("dashboard.search.jumpTo", "Jump to");
+
+//     const goRow = (d: (typeof destinations)[number]): PaletteRow => ({
+//       key: `go-${d.id}`,
+//       kind: "go",
+//       tone: d.tone,
+//       icon: d.icon,
+//       title: d.label,
+//       meta: [],
+//       route: d.route,
+//     });
+//     const recordRow = (r: NormalizedResult, kind: "recent" | "record", keyPrefix: string, i: number): PaletteRow => {
+//       const meta = CATEGORY_META[r.category];
+//       return {
+//         key: `${keyPrefix}-${r.category}-${r.id || i}`,
+//         kind,
+//         tone: meta.tone,
+//         icon: meta.icon,
+//         title: r.title,
+//         meta: subtitleParts(r.subtitle),
+//         trailing: r.trailing,
+//         route: r.route,
+//         remember: r,
+//       };
+//     };
+
+//     const out: PaletteSection[] = [];
+
+//     if (mode === "browse") {
+//       const rec = recent.filter((r) => inScope(r.category));
+//       if (rec.length > 0) {
+//         out.push({
+//           id: "recent",
+//           kind: "recent",
+//           label: t("dashboard.search.recent", "Recent"),
+//           rows: rec.map((r, i) => recordRow(r, "recent", "recent", i)),
+//         });
+//       }
+//       const go = destinations.filter((d) => scope === "all" || d.category === scope);
+//       if (go.length > 0) out.push({ id: "go", kind: "go", label: jumpLabel, rows: go.map(goRow) });
+//       return out;
+//     }
+
+//     // typing: sections that match the text come first, and they never wait for the network
+//     if (scope === "all") {
+//       const go = destinations.filter((d) => d.label.toLowerCase().startsWith(qLower));
+//       if (go.length > 0) out.push({ id: "go", kind: "go", label: jumpLabel, rows: go.map(goRow) });
+//     }
+
+//     if (mode === "results") {
+//       const cap = scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT;
+//       for (const cat of CATEGORY_ORDER) {
+//         if (!inScope(cat)) continue;
+//         const list = search.results[cat];
+//         if (list.length === 0) continue;
+//         out.push({
+//           id: cat,
+//           kind: "records",
+//           label: labelOf(cat),
+//           category: cat,
+//           count: list.length,
+//           more: list.length >= cap,
+//           rows: list.map((r, i) => recordRow(r, "record", "r", i)),
+//         });
+//       }
+//     }
+//     return out;
+//   }, [mode, scope, qLower, recent, destinations, search.results, labelOf, t]);
+
+//   const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
+//   const signature = useMemo(() => rows.map((r) => r.key).join("|"), [rows]);
+//   const indexByKey = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
+//   const active = rows.length > 0 ? Math.min(activeIndex, rows.length - 1) : -1;
+//   const activeKey = active >= 0 ? rows[active].key : null;
+//   const hasRecordRows = sections.some((s) => s.kind === "records");
+
+//   const attempted = scope === "all" ? CATEGORY_ORDER.length : 1;
+//   const failedNow = settled ? search.failed : [];
+//   const showSkeleton = pending && !hasRecordRows;
+//   const showErrorState = settled && failedNow.length === attempted && rows.length === 0;
+//   const showErrorNote = settled && failedNow.length > 0 && !showErrorState;
+//   const showEmpty = settled && failedNow.length === 0 && rows.length === 0;
+//   const showNoMatchNote = settled && failedNow.length === 0 && !hasRecordRows && rows.length > 0;
+//   const stale = pending && !sameQuery && hasRecordRows;
+//   const hasRows = rows.length > 0;
+
+//   /** counts on the chips, once the answer is complete (All shows each section, a scope shows its own) */
+//   const chipCounts = useMemo(() => {
+//     if (!settled) return null;
+//     const cap = scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT;
+//     const out: Partial<Record<Scope, { n: number; text: string }>> = {};
+//     for (const cat of scope === "all" ? CATEGORY_ORDER : [scope]) {
+//       if (search.failed.includes(cat)) continue; // an endpoint that failed has no count: "0" would be a lie
+//       const n = search.results[cat].length;
+//       out[cat] = { n, text: formatCount(n, cap) };
+//     }
+//     return out;
+//   }, [settled, scope, search.results, search.failed]);
+
+//   // --- The lantern: glide to the active row ---------------------------------
+//   // A CSS transition on `transform` (.gsp-lantern): compositor-only, and it retargets from wherever
+//   // the pebble is, so held or rapid keys never restart it from zero. Rows are all one height, so only
+//   // `translate` ever changes.
+//   const activeKeyRef = useRef<string | null>(null);
+//   activeKeyRef.current = activeKey;
+//   const signatureRef = useRef("");
+//   signatureRef.current = signature;
+
+//   const placeLantern = useCallback(
+//     (allowGlide: boolean) => {
+//       const lantern = lanternRef.current;
+//       const list = listRef.current;
+//       const key = activeKeyRef.current;
+//       const row = key ? document.getElementById(optionId(key)) : null;
+//       if (!lantern || !list || !row) {
+//         if (lantern) lantern.dataset.show = "false";
+//         placedRef.current.placed = false;
+//         return;
+//       }
+//       // offsetTop ignores transforms, so a sheet that is still sliding in measures correctly
+//       const y =
+//         row.offsetParent === list ? row.offsetTop : row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+//       const prev = placedRef.current;
+//       const source = navSourceRef.current;
+//       const glide =
+//         allowGlide &&
+//         prev.placed &&
+//         prev.signature === signatureRef.current &&
+//         source !== "key-repeat" &&
+//         !reducedMotion();
+//       const dist = Math.abs(y - prev.y);
+//       const ms =
+//         source === "pointer"
+//           ? Math.min(GLIDE_POINTER_MAX_MS, GLIDE_POINTER_MIN_MS + dist * 0.1)
+//           : Math.min(GLIDE_KEY_MAX_MS, GLIDE_KEY_MIN_MS + dist * 0.04);
+
+//       lantern.dataset.glide = glide ? "true" : "false";
+//       lantern.style.setProperty("--glide", `${Math.round(ms)}ms`);
+//       lantern.style.transform = `translate3d(0, ${y}px, 0)`;
+//       lantern.dataset.show = "true";
+//       placedRef.current = { placed: true, y, signature: signatureRef.current };
+//     },
+//     [optionId],
+//   );
+
+//   useLayoutEffect(() => {
+//     placeLantern(true);
+//   }, [activeKey, signature, placeLantern]);
+
+//   // the list changed height (skeleton -> rows, a note appearing): re-measure, never travel
+//   useEffect(() => {
+//     const list = listRef.current;
+//     if (!list || typeof ResizeObserver === "undefined") return;
+//     let lastHeight = list.offsetHeight;
+//     const ro = new ResizeObserver(() => {
+//       if (list.offsetHeight === lastHeight) return;
+//       lastHeight = list.offsetHeight;
+//       placeLantern(false);
+//     });
+//     ro.observe(list);
+//     return () => ro.disconnect();
+//   }, [placeLantern, hasRows]);
+
+//   // keyboard moves keep the active row in view, clear of the sticky headers; the mouse never scrolls the list
+//   useEffect(() => {
+//     if (navSourceRef.current === "pointer" || !activeKey) return;
+//     const body = bodyRef.current;
+//     const list = listRef.current;
+//     const row = document.getElementById(optionId(activeKey));
+//     if (!body || !list || !row) return;
+//     const top = row.offsetTop + list.offsetTop;
+//     const bottom = top + row.offsetHeight;
+//     if (top - HEADER_CLEARANCE < body.scrollTop) body.scrollTop = Math.max(0, top - HEADER_CLEARANCE);
+//     else if (bottom + 8 > body.scrollTop + body.clientHeight) body.scrollTop = bottom + 8 - body.clientHeight;
+//   }, [activeKey, optionId]);
+
+//   // --- Opening things -----------------------------------------------------
+//   const openRow = useCallback(
+//     (row: PaletteRow) => {
+//       if (row.remember) pushRecent(row.remember);
+//       navigate(row.route);
+//       onClose(false);
+//     },
+//     [navigate, onClose],
+//   );
+
+//   const openInNewTab = useCallback(
+//     (row: PaletteRow) => {
+//       // the anchor's href already carries the router's basename; the palette stays open for the next one
+//       const href = document.getElementById(optionId(row.key))?.getAttribute("href") ?? row.route;
+//       if (row.remember) pushRecent(row.remember);
+//       window.open(href, "_blank", "noopener,noreferrer");
+//     },
+//     [optionId],
+//   );
+
+//   // Enter pressed while results were still in flight: open the top match as soon as it lands
+//   useEffect(() => {
+//     if (!queuedRef.current) return;
+//     if (mode !== "results") {
+//       dequeue();
+//       return;
+//     }
+//     if (!settled) return;
+//     dequeue();
+//     const first = rows[0];
+//     if (first) openRow(first);
+//   }, [mode, settled, rows, dequeue, openRow]);
+
+//   // --- Scope ----------------------------------------------------------------
+//   const changeScope = useCallback(
+//     (next: Scope) => {
+//       navSourceRef.current = "pointer";
+//       dequeue();
+//       setScope(next);
+//       setActiveIndex(0);
+//       if (bodyRef.current) bodyRef.current.scrollTop = 0;
+//       inputRef.current?.focus({ preventScroll: true });
+//     },
+//     [dequeue],
+//   );
+
+//   const cycleScope = useCallback(
+//     (dir: 1 | -1) => changeScope(SCOPES[(SCOPES.indexOf(scope) + dir + SCOPES.length) % SCOPES.length]),
+//     [scope, changeScope],
+//   );
+
+//   // keep the chosen chip inside the (swipeable) chip row
+//   const firstScopeRun = useRef(true);
+//   useEffect(() => {
+//     if (firstScopeRun.current) {
+//       firstScopeRun.current = false;
+//       return;
+//     }
+//     const chip = chipRefs.current[scope];
+//     const bar = chipsRef.current;
+//     if (!chip || !bar) return;
+//     const left = chip.offsetLeft - 12;
+//     const right = chip.offsetLeft + chip.offsetWidth + 12;
+//     if (left < bar.scrollLeft) bar.scrollLeft = left;
+//     else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+//   }, [scope]);
+
+//   // --- Keyboard -----------------------------------------------------------
+//   const onInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+//     navSourceRef.current = "pointer";
+//     dequeue();
+//     setQuery(e.target.value);
+//     setActiveIndex(0);
+//     if (bodyRef.current) bodyRef.current.scrollTop = 0;
+//   };
+
+//   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+//     if (isImeEvent(e)) return;
+
+//     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+//       e.preventDefault();
+//       dequeue();
+//       if (rows.length === 0) return;
+//       navSourceRef.current = e.repeat ? "key-repeat" : "key";
+//       const step = e.key === "ArrowDown" ? 1 : -1;
+//       setActiveIndex((i) => (Math.min(i, rows.length - 1) + step + rows.length) % rows.length);
+//       return;
+//     }
+
+//     if (e.key === "Enter") {
+//       e.preventDefault();
+//       if (e.repeat) return;
+//       const newTab = e.metaKey || e.ctrlKey;
+//       const row = rows[active];
+//       // local rows are always current; records only once they belong to what is typed
+//       if (row && (row.kind !== "record" || recordsFresh)) {
+//         if (newTab) openInNewTab(row);
+//         else openRow(row);
+//         return;
+//       }
+//       if (mode === "results" && !newTab) {
+//         queuedRef.current = true;
+//         setQueued(true);
+//       }
+//       return;
+//     }
+
+//     // Backspace on an empty field leaves the scope, the way it removes a token
+//     if (e.key === "Backspace" && query === "" && scope !== "all") {
+//       e.preventDefault();
+//       changeScope("all");
+//     }
+//   };
+
+//   // Escape closes from anywhere in the card. Tab cycles the scope: the focus never leaves the field
+//   // (the clear/close buttons are duplicates of Esc and delete), so it is free to mean something here.
+//   const onCardKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+//     const cap = KEYCAP[e.key] as string | undefined;
+//     if (cap && footRef.current) footRef.current.dataset.key = cap;
+//     if (isImeEvent(e)) return;
+//     if (e.key === "Escape") {
+//       e.preventDefault();
+//       e.stopPropagation();
+//       onClose(false);
+//       return;
+//     }
+//     if (e.key === "Tab") {
+//       e.preventDefault();
+//       cycleScope(e.shiftKey ? -1 : 1);
+//     }
+//   };
+//   const onCardKeyUp = () => {
+//     if (footRef.current) delete footRef.current.dataset.key;
+//   };
+
+//   // --- Pointer on rows ----------------------------------------------------
+//   const onRowPointerMove = (e: ReactPointerEvent<HTMLAnchorElement>, index: number) => {
+//     if (e.pointerType === "touch") return;
+//     // a list that scrolls under a still mouse fires fake moves: only a real move may take the selection
+//     const last = lastPointerRef.current;
+//     if (e.clientX === last.x && e.clientY === last.y) return;
+//     lastPointerRef.current = { x: e.clientX, y: e.clientY };
+//     navSourceRef.current = "pointer";
+//     if (index !== active) setActiveIndex(index);
+//   };
+//   const pressRow = (e: ReactPointerEvent<HTMLElement>) => {
+//     e.currentTarget.dataset.pressed = "true";
+//   };
+//   const releaseRow = (e: ReactPointerEvent<HTMLElement>) => {
+//     delete e.currentTarget.dataset.pressed;
+//   };
+//   const onRowClick = (e: ReactMouseEvent<HTMLAnchorElement>, row: PaletteRow) => {
+//     if (row.remember) pushRecent(row.remember);
+//     // a modified click is the browser opening a tab: keep the palette for the next pick
+//     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+//     onClose(isMobile);
+//   };
+
+//   // --- Sheet drag (phones): the grabber follows the finger, a flick or a long pull sends it away ----
+//   // Straight onto `style.transform`, never through state: no re-render per pointermove.
+//   const onGrabDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+//     const card = cardRef.current;
+//     if (!card || e.button !== 0 || dragRef.current) return; // a second finger never takes over
+//     e.currentTarget.setPointerCapture(e.pointerId);
+//     dragRef.current = { id: e.pointerId, startY: e.clientY, lastY: e.clientY, lastT: e.timeStamp, v: 0, dy: 0 };
+//     card.style.transition = "none";
+//   };
+//   const onGrabMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+//     const d = dragRef.current;
+//     const card = cardRef.current;
+//     if (!d || d.id !== e.pointerId || !card) return;
+//     const raw = e.clientY - d.startY;
+//     // pulling up meets friction instead of a wall
+//     const dy = raw >= 0 ? raw : -Math.min(DRAG_RUBBER_MAX_PX, 2.4 * Math.sqrt(-raw));
+//     const dt = e.timeStamp - d.lastT;
+//     if (dt > 0) d.v = (e.clientY - d.lastY) / dt;
+//     d.lastY = e.clientY;
+//     d.lastT = e.timeStamp;
+//     d.dy = dy;
+//     card.style.transform = `translate3d(0, ${dy}px, 0)`;
+//     if (scrimRef.current) scrimRef.current.style.opacity = String(Math.max(0, 1 - Math.max(0, dy) / card.offsetHeight));
+//   };
+//   const endDrag = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+//     const d = dragRef.current;
+//     const card = cardRef.current;
+//     if (!d || d.id !== e.pointerId || !card) return;
+//     dragRef.current = null;
+//     const scrim = scrimRef.current;
+//     const ms = reducedMotion() ? 0 : 200;
+//     const farEnough = d.dy > Math.min(DRAG_DISMISS_MAX_PX, card.offsetHeight * 0.25);
+//     const dismiss = !cancelled && (farEnough || (d.v > DRAG_FLICK_PX_PER_MS && d.dy > DRAG_FLICK_MIN_PX));
+//     card.style.transition = ms ? `transform ${ms}ms var(--gsp-ease-drawer)` : "none";
+//     if (scrim) scrim.style.transition = ms ? `opacity ${ms}ms ease` : "none";
+//     if (dismiss) {
+//       // it is already out of sight by the time the palette unmounts, so no second animation
+//       card.style.transform = "translate3d(0, 100%, 0)";
+//       if (scrim) scrim.style.opacity = "0";
+//       window.setTimeout(() => onClose(false), ms);
+//     } else {
+//       card.style.transform = "translate3d(0, 0, 0)";
+//       if (scrim) scrim.style.opacity = "1";
+//       window.setTimeout(() => {
+//         card.style.transition = "";
+//         card.style.transform = "";
+//         if (scrim) {
+//           scrim.style.transition = "";
+//           scrim.style.opacity = "";
+//         }
+//       }, ms + 20);
+//     }
+//   };
+
+//   const onCardAnimationEnd = (e: ReactAnimationEvent<HTMLDivElement>) => {
+//     if (closing && e.target === e.currentTarget) onExited();
+//   };
+
+//   // --- Copy ---------------------------------------------------------------
+//   const scopeLabel = (s: Scope) => (s === "all" ? t("dashboard.search.scopeAll", "All") : labelOf(s));
+//   const placeholder =
+//     scope === "all"
+//       ? t("dashboard.header.searchPlaceholder", "Search families, donors, events...")
+//       : t(CATEGORY_META[scope].placeholderKey, CATEGORY_META[scope].placeholderFallback);
+//   const failedWhat = failedNow.map(labelOf).join(", ");
+//   const retry = () => {
+//     setRetrying(true);
+//     setRetryNonce((n) => n + 1);
+//   };
+//   const resultCountText = t("dashboard.search.resultCount", {
+//     defaultValue: "{{count}} results",
+//     count: rows.filter((r) => r.kind === "record").length,
+//   });
+
+//   // screen readers hear the scope and the count once the list has caught up with the typing
+//   const srStatus = [
+//     scope !== "all" ? scopeLabel(scope) : "",
+//     mode === "results" && settled
+//       ? showErrorState || showErrorNote
+//         ? t("dashboard.search.failedSome", {
+//             defaultValue: "Couldn't load {{what}}",
+//             what: failedWhat,
+//             interpolation: { escapeValue: false },
+//           })
+//         : resultCountText
+//       : "",
+//   ]
+//     .filter(Boolean)
+//     .join(": ");
+
+//   const footStatus = queued
+//     ? t("dashboard.search.opening", "Opening the top match...")
+//     : pending
+//       ? t("dashboard.search.searching", "Searching...")
+//       : settled && failedNow.length === 0
+//         ? resultCountText
+//         : "";
+
+//   // --- Render -------------------------------------------------------------
+//   const keepInputFocus = (e: ReactMouseEvent) => e.preventDefault();
+
+//   return createPortal(
+//     <div ref={rootRef} className="gsp-root" data-closing={closing ? "true" : "false"}>
+//       <div ref={scrimRef} className="gsp-scrim" aria-hidden="true" onClick={() => onClose(isMobile)} />
+
+//       <div
+//         ref={cardRef}
+//         role="dialog"
+//         aria-modal="true"
+//         aria-label={t("dashboard.search.dialogLabel", "Search")}
+//         onKeyDown={onCardKeyDown}
+//         onKeyUp={onCardKeyUp}
+//         onAnimationEnd={onCardAnimationEnd}
+//         className="gsp-card border border-border bg-popover text-popover-foreground"
+//       >
+//         {isMobile && (
+//           <div
+//             className="gsp-grab text-foreground"
+//             aria-hidden="true"
+//             onPointerDown={onGrabDown}
+//             onPointerMove={onGrabMove}
+//             onPointerUp={(e) => endDrag(e, false)}
+//             onPointerCancel={(e) => endDrag(e, true)}
+//           />
+//         )}
+
+//         {/* input */}
+//         <div className="gsp-head border-b border-border">
+//           <Search className="gsp-head__icon text-muted-foreground" aria-hidden="true" />
+//           <input
+//             ref={inputRef}
+//             type="text"
+//             role="combobox"
+//             aria-expanded={hasRows}
+//             aria-controls={listId}
+//             aria-autocomplete="list"
+//             aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
+//             aria-label={t("dashboard.search.dialogLabel", "Search")}
+//             autoComplete="off"
+//             autoCapitalize="off"
+//             autoCorrect="off"
+//             spellCheck={false}
+//             enterKeyHint="go"
+//             value={query}
+//             onChange={onInputChange}
+//             onKeyDown={onInputKeyDown}
+//             placeholder={placeholder}
+//             className="gsp-input caret-primary placeholder:text-muted-foreground"
+//           />
+//           {query && (
+//             <button
+//               type="button"
+//               onMouseDown={keepInputFocus}
+//               onClick={() => {
+//                 dequeue();
+//                 setQuery("");
+//                 setActiveIndex(0);
+//                 inputRef.current?.focus({ preventScroll: true });
+//               }}
+//               aria-label={t("dashboard.search.clear", "Clear search")}
+//               className="gsp-iconbtn text-muted-foreground"
+//             >
+//               <X className="h-4 w-4" aria-hidden="true" />
+//             </button>
+//           )}
+//           <button
+//             type="button"
+//             onClick={() => onClose(isMobile)}
+//             aria-label={isMobile ? undefined : t("dashboard.search.close", "Close search")}
+//             className="gsp-esc text-muted-foreground"
+//           >
+//             {isMobile ? <span className="gsp-cancel">{t("dashboard.search.cancel", "Cancel")}</span> : <Kbd>Esc</Kbd>}
+//           </button>
+//           <div className="gsp-ember text-primary" data-on={pending ? "true" : "false"} aria-hidden="true" />
+//         </div>
+
+//         {/* scope */}
+//         <div
+//           ref={chipsRef}
+//           className="gsp-chips"
+//           role="radiogroup"
+//           aria-label={t("dashboard.search.scope", "Search in")}
+//         >
+//           {SCOPES.map((s) => {
+//             const count = chipCounts?.[s];
+//             const selected = scope === s;
+//             return (
+//               <button
+//                 key={s}
+//                 ref={(el) => {
+//                   chipRefs.current[s] = el;
+//                 }}
+//                 type="button"
+//                 role="radio"
+//                 aria-checked={selected}
+//                 tabIndex={-1}
+//                 data-empty={count && count.n === 0 ? "true" : undefined}
+//                 onMouseDown={keepInputFocus}
+//                 onClick={() => changeScope(s)}
+//                 className={cn("gsp-chip", selected ? "text-primary" : "text-muted-foreground")}
+//               >
+//                 {scopeLabel(s)}
+//                 {count && <span className="gsp-chip__n">{count.text}</span>}
+//               </button>
+//             );
+//           })}
+//         </div>
+
+//         {/* body */}
+//         <div ref={bodyRef} data-lenis-prevent className="gsp-body">
+//           {hasRows && (
+//             <div ref={listRef} id={listId} role="listbox" aria-busy={pending} aria-label={t("dashboard.search.dialogLabel", "Search")} className="gsp-list">
+//               <div ref={lanternRef} className="gsp-lantern" aria-hidden="true">
+//                 <div className="gsp-lantern__ember text-primary" />
+//                 <div className="gsp-lantern__pebble" />
+//                 <div className="gsp-lantern__bar text-primary" />
+//               </div>
+
+//               {sections.map((section) => (
+//                 <div
+//                   key={section.id}
+//                   role="group"
+//                   aria-labelledby={`${uid}-g-${section.id}`}
+//                   className="gsp-group"
+//                   data-stale={section.kind === "records" && stale ? "true" : undefined}
+//                 >
+//                   <div className="gsp-headline bg-popover text-muted-foreground">
+//                     <span id={`${uid}-g-${section.id}`}>{section.label}</span>
+//                     {section.count != null && (
+//                       <span className="gsp-headline__count">
+//                         {formatCount(section.count, scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT)}
+//                       </span>
+//                     )}
+//                     {section.more && scope === "all" && section.category && (
+//                       <button
+//                         type="button"
+//                         tabIndex={-1}
+//                         onMouseDown={keepInputFocus}
+//                         onClick={() => changeScope(section.category as CategoryKey)}
+//                         className="gsp-more text-primary"
+//                       >
+//                         {t("dashboard.search.seeAll", "See all")}
+//                         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+//                       </button>
+//                     )}
+//                   </div>
+
+//                   {section.rows.map((row) => {
+//                     const index = indexByKey.get(row.key) ?? -1;
+//                     const isActive = index === active;
+//                     const tone = TONES[row.tone];
+//                     const Icon = row.icon;
+//                     // records are highlighted by the query they were fetched for, sections by what is typed
+//                     const highlight = row.kind === "record" ? search.q : row.kind === "go" ? (mode === "browse" ? "" : q) : "";
+//                     return (
+//                       <Link
+//                         key={row.key}
+//                         id={optionId(row.key)}
+//                         to={row.route}
+//                         role="option"
+//                         aria-selected={isActive}
+//                         tabIndex={-1}
+//                         draggable={false}
+//                         data-active={isActive}
+//                         className="gsp-row"
+//                         onMouseDown={keepInputFocus /* keep focus in the input */}
+//                         onPointerMove={(e) => onRowPointerMove(e, index)}
+//                         onPointerDown={pressRow}
+//                         onPointerUp={releaseRow}
+//                         onPointerCancel={releaseRow}
+//                         onPointerLeave={releaseRow}
+//                         onClick={(e) => onRowClick(e, row)}
+//                       >
+//                         <span className={cn("gsp-row__icon", tone.bg, tone.color)}>
+//                           <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+//                         </span>
+//                         <span className="gsp-row__text">
+//                           <span className="gsp-row__title">
+//                             <HighlightedText text={row.title} query={highlight} />
+//                           </span>
+//                           {row.meta.length > 0 && (
+//                             <span className="gsp-row__meta text-muted-foreground">
+//                               {row.meta.map((part, i) => (
+//                                 <span key={`${i}-${part}`}>{part}</span>
+//                               ))}
+//                             </span>
+//                           )}
+//                         </span>
+//                         {row.trailing && <span className="gsp-row__trail">{row.trailing}</span>}
+//                         <CornerDownLeft className="gsp-row__enter text-muted-foreground" aria-hidden="true" />
+//                       </Link>
+//                     );
+//                   })}
+//                 </div>
+//               ))}
+//             </div>
+//           )}
+
+//           {mode === "hint" && (
+//             <p className={cn("text-center text-sm text-muted-foreground", hasRows ? "gsp-note justify-center" : "px-3 py-8")}>
+//               {t("dashboard.search.minChars", {
+//                 defaultValue: "Keep typing ({{min}}+ characters)...",
+//                 min: MIN_QUERY_LENGTH,
+//               })}
+//             </p>
+//           )}
+
+//           {showSkeleton && (
+//             <div aria-hidden="true">
+//               {Array.from({ length: hasRows ? 2 : 4 }, (_, i) => (
+//                 <div key={i} className="gsp-skel">
+//                   <div className="h-9 w-9 shrink-0 animate-pulse rounded-[10px] bg-muted" />
+//                   <div className="flex-1 space-y-2">
+//                     <div className="h-3.5 w-2/3 animate-pulse rounded bg-muted" />
+//                     <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+//                   </div>
+//                 </div>
+//               ))}
+//             </div>
+//           )}
+
+//           {showNoMatchNote && (
+//             <p className="gsp-note text-muted-foreground">
+//               {t("dashboard.search.noRecords", {
+//                 defaultValue: "No records match “{{q}}”",
+//                 q,
+//                 interpolation: { escapeValue: false },
+//               })}
+//             </p>
+//           )}
+
+//           {showErrorNote && (
+//             <div className="gsp-note text-muted-foreground">
+//               <span>
+//                 {t("dashboard.search.failedSome", {
+//                   defaultValue: "Couldn't load {{what}}",
+//                   what: failedWhat,
+//                   interpolation: { escapeValue: false },
+//                 })}
+//               </span>
+//               <button
+//                 type="button"
+//                 onMouseDown={keepInputFocus}
+//                 onClick={retry}
+//                 className="gsp-more text-primary"
+//               >
+//                 <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+//                 {t("dashboard.search.retry", "Retry")}
+//               </button>
+//             </div>
+//           )}
+
+//           {showEmpty && (
+//             <div className="gsp-state">
+//               <span className="gsp-state__icon bg-foreground/[0.06] text-muted-foreground">
+//                 <SearchX className="h-5 w-5" aria-hidden="true" />
+//               </span>
+//               <p className="gsp-state__title">
+//                 {t("dashboard.search.noResults", {
+//                   defaultValue: "No results for “{{q}}”",
+//                   q,
+//                   interpolation: { escapeValue: false },
+//                 })}
+//               </p>
+//               <p className="gsp-state__hint text-muted-foreground">
+//                 {scope === "all"
+//                   ? t("dashboard.search.noResultsHint", "Try a name, a family code or an event title.")
+//                   : t("dashboard.search.noResultsScoped", "Nothing in this section. Try searching everywhere.")}
+//               </p>
+//               {scope !== "all" && (
+//                 <button type="button" onMouseDown={keepInputFocus} onClick={() => changeScope("all")} className="gsp-action">
+//                   {t("dashboard.search.searchEverywhere", "Search everywhere")}
+//                 </button>
+//               )}
+//             </div>
+//           )}
+
+//           {showErrorState && (
+//             <div className="gsp-state">
+//               <span className="gsp-state__icon bg-destructive/10 text-destructive">
+//                 <CloudOff className="h-5 w-5" aria-hidden="true" />
+//               </span>
+//               <p className="gsp-state__title">{t("dashboard.search.failedAll", "The search didn't go through")}</p>
+//               <p className="gsp-state__hint text-muted-foreground">
+//                 {t("dashboard.search.failedHint", "Check your connection, then try again.")}
+//               </p>
+//               <button type="button" onMouseDown={keepInputFocus} onClick={retry} className="gsp-action">
+//                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+//                 {t("dashboard.search.retry", "Retry")}
+//               </button>
+//             </div>
+//           )}
+
+//           {mode === "browse" && !hasRows && (
+//             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+//               {t("dashboard.search.idle", "Search families, donors, events and donations.")}
+//             </p>
+//           )}
+
+//           <div className="sr-only" role="status" aria-live="polite">
+//             {srStatus}
+//           </div>
+//         </div>
+
+//         {/* key hints (desktop): the keycaps light up as you press them */}
+//         {!isMobile && (
+//           <div ref={footRef} className="gsp-foot border-t border-border text-muted-foreground">
+//             <span className="gsp-hint">
+//               <span className="gsp-kbds">
+//                 <Kbd k="up">↑</Kbd>
+//                 <Kbd k="down">↓</Kbd>
+//               </span>
+//               {t("dashboard.search.hintNavigate", "Navigate")}
+//             </span>
+//             <span className="gsp-hint">
+//               <Kbd k="enter">
+//                 <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+//               </Kbd>
+//               {t("dashboard.search.hintOpen", "Open")}
+//             </span>
+//             {rows.some((r) => r.remember) && (
+//               <span className="gsp-hint">
+//                 <span className="gsp-kbds">
+//                   <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd>
+//                   <Kbd k="enter">
+//                     <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+//                   </Kbd>
+//                 </span>
+//                 {t("dashboard.search.hintNewTab", "New tab")}
+//               </span>
+//             )}
+//             <span className="gsp-hint">
+//               <Kbd k="tab">Tab</Kbd>
+//               {t("dashboard.search.hintScope", "Scope")}
+//             </span>
+//             <span className="gsp-foot__status" aria-hidden="true">
+//               {footStatus}
+//             </span>
+//           </div>
+//         )}
+//       </div>
+//     </div>,
+//     document.body,
+//   );
+// }
+
+// // ---------------------------------------------------------------------------
+// // Header trigger
+// // ---------------------------------------------------------------------------
+// interface GlobalSearchBarProps {
+//   className?: string;
+// }
+
+// interface Session {
+//   /** a new id remounts the palette, so a reopen never inherits the last session's text */
+//   id: number;
+//   closing: boolean;
+// }
+
+// let sessionCounter = 0;
+// const newSession = (): Session => ({ id: ++sessionCounter, closing: false });
+
+// const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
+//   const { t } = useTranslation();
+//   const [session, setSession] = useState<Session | null>(null);
+//   const triggerRef = useRef<HTMLButtonElement>(null);
+//   const wasOpen = useRef(false);
+//   const open = session !== null;
+
+//   const openPalette = useCallback(() => setSession((s) => (s && !s.closing ? s : newSession())), []);
+//   const closePalette = useCallback(
+//     (animated: boolean) => setSession((s) => (!s ? s : animated ? (s.closing ? s : { ...s, closing: true }) : null)),
+//     [],
+//   );
+//   const finishClose = useCallback(() => setSession((s) => (s && s.closing ? null : s)), []);
+
+//   useEffect(() => {
+//     function handleShortcut(e: KeyboardEvent) {
+//       // Cmd/Ctrl+K toggles the palette from anywhere
+//       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+//         e.preventDefault();
+//         setSession((s) => (s && !s.closing ? null : newSession()));
+//         return;
+//       }
+//       // "/" opens it, unless you are typing somewhere or another dialog is up
+//       if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !e.defaultPrevented) {
+//         if (isEditableTarget(e.target)) return;
+//         if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+//         e.preventDefault();
+//         openPalette();
+//       }
+//     }
+//     document.addEventListener("keydown", handleShortcut);
+//     return () => document.removeEventListener("keydown", handleShortcut);
+//   }, [openPalette]);
+
+//   // give focus back to the trigger when the palette closes
+//   useEffect(() => {
+//     if (!open && wasOpen.current) triggerRef.current?.focus({ preventScroll: true });
+//     wasOpen.current = open;
+//   }, [open]);
+
+//   return (
+//     <>
+//       <button
+//         ref={triggerRef}
+//         type="button"
+//         onClick={openPalette}
+//         aria-haspopup="dialog"
+//         aria-expanded={open}
+//         aria-keyshortcuts="Control+K Meta+K /"
+//         aria-label={t("dashboard.search.open", "Search")}
+//         className={cn(
+//           "flex h-9 w-28 items-center gap-2 rounded-full bg-foreground/[0.05] px-3.5 text-left ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,transform] duration-150 hover:bg-foreground/[0.07] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
+//           className,
+//         )}
+//       >
+//         <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+//         <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+//           <span className="md:hidden">{t("dashboard.search.mobileTrigger", "Search")}</span>
+//           <span className="hidden md:inline">
+//             {t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+//           </span>
+//         </span>
+//         <span className="hidden shrink-0 items-center gap-1 lg:inline-flex" aria-hidden="true">
+//           <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd>
+//           <Kbd>K</Kbd>
+//         </span>
+//       </button>
+
+//       {session && (
+//         <SearchPalette key={session.id} closing={session.closing} onClose={closePalette} onExited={finishClose} />
+//       )}
+//     </>
+//   );
+// };
+
+// export default GlobalSearchBar;
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type {
+  AnimationEvent as ReactAnimationEvent,
+  ChangeEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+  RefObject,
+} from "react";
+import { createPortal, flushSync } from "react-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Search, X, Loader2, SearchX, Users, HandHeart, DollarSign, Megaphone } from "lucide-react";
+import {
+  Calendar,
+  ChevronRight,
+  CloudOff,
+  CornerDownLeft,
+  FileText,
+  Gift,
+  HandHeart,
+  LayoutDashboard,
+  RefreshCw,
+  Search,
+  SearchX,
+  Settings,
+  Users,
+  UsersRound,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { familyApi, donorApi, eventApi, donationApi } from "@/services/api.service";
 import type { Family, Donor, Event, Donation } from "@/types/api";
-import { Button } from "@/components/ui/button";
+import { useAuth } from "@/contexts/AuthContext";
+import { cn } from "@/lib/utils";
+import "./global-search.css";
+
+/* ════════════════════════════════════════════════════════════════════════════
+   Global search = a trigger pill in the header + a command palette.
+
+   · The pill looks and sizes exactly like before; it just opens the palette.
+   · Ctrl/⌘+K toggles it from anywhere. "/" opens it when you are not typing in a field.
+   · The selection is the rail's lantern: one pebble that glides between rows on the compositor
+     (arrow keys < 90ms, snaps while a key is held). A new list never makes it travel.
+   · Scope chips: All / Families / Donors / Events / Donations. Tab and Shift+Tab cycle them,
+     Backspace on an empty field leaves a scope. A scoped search asks ONE endpoint for more rows
+     instead of four endpoints for a few.
+   · Section names are matched locally: "don" offers Donors and Donations at once, with no network.
+     Enter on a record while results are still in flight queues itself and opens the top match the
+     moment it lands.
+   · Rows are real links: Ctrl/⌘+Enter, Ctrl/⌘-click and middle-click open a new tab.
+   · One surface, two shapes. ≥768px: a centred card that fades in and out in ~100ms (soft edges, and
+     typing works from the first frame). Below: a bottom sheet that slides, can be dragged away by its
+     grabber and follows the on-screen keyboard (visualViewport).
+   · Phones: pull down at the very top of any page and the search opens out of a pill under your finger.
+   · Rendered in a portal: the header's intro animation puts a transform on its wrappers, which would
+     otherwise pin a `fixed` overlay inside the header.
+   ════════════════════════════════════════════════════════════════════════════ */
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 type CategoryKey = "families" | "donors" | "events" | "donations";
+type Scope = "all" | CategoryKey;
+type Tone = "primary" | "success" | "info" | "warning" | "neutral";
 
 interface NormalizedResult {
   id: string;
   category: CategoryKey;
   title: string;
+  /** "a · b": split into meta parts when drawn */
   subtitle: string;
+  /** right-aligned figure (money) */
+  trailing?: string;
   route: string;
 }
 
 type CategorizedResults = Record<CategoryKey, NormalizedResult[]>;
 
+interface SearchState {
+  /** lower-cased query these results belong to ("" = nothing yet) */
+  q: string;
+  scope: Scope;
+  results: CategorizedResults;
+  /** endpoints that rejected: shown as a notice, and never cached */
+  failed: CategoryKey[];
+}
+
+/** One selectable line in the palette. */
+interface PaletteRow {
+  key: string;
+  /** go = a section matched locally, recent = stored in this tab, record = from the API */
+  kind: "go" | "recent" | "record";
+  tone: Tone;
+  icon: LucideIcon;
+  title: string;
+  meta: string[];
+  trailing?: string;
+  route: string;
+  /** set on rows that represent a record, so opening them lands in "Recent" */
+  remember?: NormalizedResult;
+}
+
+interface PaletteSection {
+  id: string;
+  kind: "recent" | "go" | "records";
+  label: string;
+  rows: PaletteRow[];
+  category?: CategoryKey;
+  count?: number;
+  /** the endpoint returned a full page, so there is probably more behind "See all" */
+  more?: boolean;
+}
+
+/** where the pull-down pill rested when it was let go: the sheet opens out of this box */
+interface PullRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
 // ---------------------------------------------------------------------------
-// Tunables — the knobs that control how much load this puts on the API
+// Tunables: the knobs that control how much load this puts on the API
 // ---------------------------------------------------------------------------
-const DEBOUNCE_MS = 350;
+const DEBOUNCE_MS = 250;
 const MIN_QUERY_LENGTH = 2;
 const RESULTS_PER_CATEGORY = 5;
+/** a scope hits one endpoint, so it can afford a longer page */
+const SCOPED_LIMIT = 12;
 const CACHE_TTL_MS = 60_000;
 const CACHE_MAX_ENTRIES = 50;
+const RECENT_MAX = 5;
+/** sessionStorage, not localStorage: these are beneficiary/donor names, so they die with the tab. */
+const RECENT_KEY = "amana-search-recent";
+
+// ---------------------------------------------------------------------------
+// Tunables: motion and layout
+// ---------------------------------------------------------------------------
+const MOBILE_QUERY = "(max-width: 767px)";
+/** lantern glide: arrows stay near-imperceptible, the mouse gets a touch more */
+const GLIDE_KEY_MIN_MS = 60;
+const GLIDE_KEY_MAX_MS = 90;
+const GLIDE_POINTER_MIN_MS = 100;
+const GLIDE_POINTER_MAX_MS = 150;
+/** sheet drag: dismiss past a quarter of its height (capped), or on a real flick that has moved a little.
+ *  0.11 px/ms is a toast's threshold; a sheet that holds a text field gets the drawer one, 0.4 (as in Vaul). */
+const DRAG_DISMISS_MAX_PX = 140;
+const DRAG_FLICK_PX_PER_MS = 0.4;
+const DRAG_FLICK_MIN_PX = 24;
+const DRAG_RUBBER_MAX_PX = 14;
+/** longer than every exit (90-200ms), so a missing animationend never strands the palette */
+const EXIT_FALLBACK_MS = 320;
+/** sticky group header height: what a row scrolled into view must clear */
+const HEADER_CLEARANCE = 34;
+/** pull down to search: finger travel before it counts as a pull, and how much of the rest the pill follows */
+const PULL_SLOP_PX = 10;
+const PULL_RESIST = 0.6;
+/** the sheet growing out of the pill. 320ms: a drawer-sized move, on the shell's drawer curve */
+const PULL_EXPAND_MS = 320;
+/** --sh2-ease-drawer. Inline transitions and the Web Animations API cannot read the token */
+const DRAWER_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 // Adjust to match your actual router paths
 const ROUTE_BUILDERS: Record<CategoryKey, (id: string) => string> = {
@@ -39,16 +3226,108 @@ const ROUTE_BUILDERS: Record<CategoryKey, (id: string) => string> = {
   donations: (id) => `/dashboard/donations/${id}`,
 };
 
+const CATEGORY_ORDER: CategoryKey[] = ["families", "donors", "events", "donations"];
+const SCOPES: Scope[] = ["all", ...CATEGORY_ORDER];
+
 const EMPTY_RESULTS: CategorizedResults = {
   families: [],
   donors: [],
   events: [],
   donations: [],
 };
+const EMPTY_SEARCH: SearchState = { q: "", scope: "all", results: EMPTY_RESULTS, failed: [] };
+
+const TONES: Record<Tone, { color: string; bg: string }> = {
+  primary: { color: "text-primary", bg: "bg-primary/10" },
+  success: { color: "text-success", bg: "bg-success/10" },
+  info: { color: "text-info", bg: "bg-info/10" },
+  warning: { color: "text-warning", bg: "bg-warning/10" },
+  neutral: { color: "text-foreground/70", bg: "bg-foreground/[0.06]" },
+};
+
+/** Same icons as the rail, so a section looks the same in the palette as it does in the nav. */
+const CATEGORY_META: Record<
+  CategoryKey,
+  {
+    labelKey: string;
+    fallbackLabel: string;
+    placeholderKey: string;
+    placeholderFallback: string;
+    icon: LucideIcon;
+    tone: Tone;
+  }
+> = {
+  families: {
+    labelKey: "dashboard.search.families",
+    fallbackLabel: "Families",
+    placeholderKey: "dashboard.search.placeholderFamilies",
+    placeholderFallback: "Search families...",
+    icon: UsersRound,
+    tone: "primary",
+  },
+  donors: {
+    labelKey: "dashboard.search.donors",
+    fallbackLabel: "Donors",
+    placeholderKey: "dashboard.search.placeholderDonors",
+    placeholderFallback: "Search donors...",
+    icon: HandHeart,
+    tone: "success",
+  },
+  events: {
+    labelKey: "dashboard.search.events",
+    fallbackLabel: "Events",
+    placeholderKey: "dashboard.search.placeholderEvents",
+    placeholderFallback: "Search events...",
+    icon: Calendar,
+    tone: "info",
+  },
+  donations: {
+    labelKey: "dashboard.search.donations",
+    fallbackLabel: "Donations",
+    placeholderKey: "dashboard.search.placeholderDonations",
+    placeholderFallback: "Search donations...",
+    icon: Gift,
+    tone: "warning",
+  },
+};
+
+interface Destination {
+  id: string;
+  labelKey: string;
+  fallback: string;
+  icon: LucideIcon;
+  route: string;
+  permission: string | null;
+  tone: Tone;
+  /** set when the section is also a searchable category (it follows the scope) */
+  category?: CategoryKey;
+}
+
+/** Everywhere the rail goes, plus Settings: same routes, permissions and label keys as DashboardSidebar2. */
+const DESTINATIONS: Destination[] = [
+  { id: "dashboard", labelKey: "dashboard.sidebar.dashboard", fallback: "Dashboard", icon: LayoutDashboard, route: "/dashboard", permission: null, tone: "neutral" },
+  { id: "families", labelKey: "dashboard.sidebar.families", fallback: "Families", icon: UsersRound, route: "/dashboard/families", permission: "families:read", tone: "primary", category: "families" },
+  { id: "donors", labelKey: "dashboard.sidebar.donors", fallback: "Donors", icon: HandHeart, route: "/dashboard/donors", permission: "donors:read", tone: "success", category: "donors" },
+  { id: "donations", labelKey: "dashboard.sidebar.donations", fallback: "Donations", icon: Gift, route: "/dashboard/donations", permission: "donations:read", tone: "warning", category: "donations" },
+  { id: "events", labelKey: "dashboard.sidebar.events", fallback: "Events", icon: Calendar, route: "/dashboard/events", permission: "events:read", tone: "info", category: "events" },
+  { id: "reports", labelKey: "dashboard.sidebar.reports", fallback: "Reports", icon: FileText, route: "/dashboard/reports", permission: "reports:view", tone: "neutral" },
+  { id: "users", labelKey: "dashboard.sidebar.users", fallback: "Users", icon: Users, route: "/dashboard/users", permission: "users:manage", tone: "neutral" },
+  { id: "settings", labelKey: "dashboard.sidebar.settings", fallback: "Settings", icon: Settings, route: "/dashboard/settings", permission: null, tone: "neutral" },
+];
+
+/** What each key lights up in the footer's keycaps. */
+const KEYCAP: Record<string, string> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  Enter: "enter",
+  Tab: "tab",
+};
+
+const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 // ---------------------------------------------------------------------------
-// Module-level cache — survives remounts, doesn't trigger re-renders itself.
-// TTL + size cap, oldest entry evicted first.
+// Module-level cache: survives remounts, doesn't trigger re-renders itself.
+// TTL + size cap, oldest entry evicted first. Keys are `${scope}|${lower-cased query}`.
 // ---------------------------------------------------------------------------
 const searchCache = new Map<string, { data: CategorizedResults; timestamp: number }>();
 
@@ -71,7 +3350,58 @@ function setCached(key: string, data: CategorizedResults) {
 }
 
 // ---------------------------------------------------------------------------
-// Small debounce hook
+// Recent records (this tab only)
+// ---------------------------------------------------------------------------
+
+/** Validates what comes back from storage; the route check keeps tampered data from navigating off-app. */
+const isStoredResult = (v: unknown): v is NormalizedResult => {
+  const r = v as Partial<NormalizedResult> | null;
+  return (
+    !!r &&
+    typeof r.id === "string" &&
+    typeof r.title === "string" &&
+    typeof r.subtitle === "string" &&
+    (r.trailing === undefined || typeof r.trailing === "string") &&
+    typeof r.route === "string" &&
+    r.route.startsWith("/dashboard/") &&
+    CATEGORY_ORDER.includes(r.category as CategoryKey)
+  );
+};
+
+function readRecent(): NormalizedResult[] {
+  try {
+    const raw = sessionStorage.getItem(RECENT_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(isStoredResult).slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecent(entry: NormalizedResult) {
+  const next = [entry, ...readRecent().filter((r) => !(r.category === entry.category && r.id === entry.id))].slice(
+    0,
+    RECENT_MAX,
+  );
+  try {
+    sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* storage unavailable — recents just won't persist */
+  }
+}
+
+/** Call on sign-out so the next person on this tab doesn't inherit cached results or recents. */
+export function clearSearchState() {
+  searchCache.clear();
+  try {
+    sessionStorage.removeItem(RECENT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Small hooks
 // ---------------------------------------------------------------------------
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -81,6 +3411,33 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
   }, [value, delayMs]);
   return debounced;
 }
+
+/** Correct on the very first render (the palette is a card or a sheet from its first frame). */
+function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
+const reducedMotion = () =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Enter that confirms an IME composition (Amharic, Japanese, ...) must not open a result. keyCode 229 is Safari's tell. */
+const isImeEvent = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.keyCode === 229;
+
+const isEditableTarget = (target: EventTarget | null) => {
+  const el = target as HTMLElement | null;
+  if (!el || !el.tagName) return false;
+  if (el.isContentEditable) return true;
+  const role = el.getAttribute("role");
+  return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || role === "textbox" || role === "combobox";
+};
 
 // ---------------------------------------------------------------------------
 // One typed place to handle "does this record use `id` or `_id`" instead of
@@ -126,7 +3483,7 @@ function formatCurrency(amount: number | undefined, currency = "ETB"): string {
 }
 
 // ---------------------------------------------------------------------------
-// Per-category normalizers
+// Per-category normalizers. Money moves to `trailing` so it lines up in a column.
 // ---------------------------------------------------------------------------
 function mapFamily(f: Family): NormalizedResult {
   const id = extractId(f);
@@ -145,9 +3502,8 @@ function mapDonor(d: Donor): NormalizedResult {
     id,
     category: "donors",
     title: d.isAnonymous ? "Anonymous donor" : d.name || "",
-    subtitle: [d.donorType, d.totalDonated ? formatCurrency(d.totalDonated) : null]
-      .filter(Boolean)
-      .join(" · "),
+    subtitle: d.donorType ?? "",
+    trailing: d.totalDonated ? formatCurrency(d.totalDonated) : undefined,
     route: ROUTE_BUILDERS.donors(id),
   };
 }
@@ -171,506 +3527,1351 @@ function mapDonation(don: Donation): NormalizedResult {
   return {
     id,
     category: "donations",
-    title: `${donorName} — ${formatCurrency(don.amount, don.currency)}`,
+    title: donorName,
     subtitle: [don.status, don.receivedAt ? new Date(don.receivedAt).toLocaleDateString() : null]
       .filter(Boolean)
       .join(" · "),
+    trailing: formatCurrency(don.amount, don.currency) || undefined,
     route: ROUTE_BUILDERS.donations(id),
   };
 }
 
-const CATEGORY_META: Record<
-  CategoryKey,
-  { labelKey: string; fallbackLabel: string; icon: typeof Users; iconColor: string; iconBg: string }
-> = {
-  families: { labelKey: "dashboard.search.families", fallbackLabel: "Families", icon: Users, iconColor: "text-primary", iconBg: "bg-primary/10" },
-  donors: { labelKey: "dashboard.search.donors", fallbackLabel: "Donors", icon: HandHeart, iconColor: "text-success", iconBg: "bg-success/10" },
-  events: { labelKey: "dashboard.search.events", fallbackLabel: "Events", icon: Megaphone, iconColor: "text-info", iconBg: "bg-info/10" },
-  donations: { labelKey: "dashboard.search.donations", fallbackLabel: "Donations", icon: DollarSign, iconColor: "text-warning", iconBg: "bg-warning/10" },
+type LoaderParams = { search: string; limit: number };
+
+/** One loader per endpoint, so a scope can call just the one it needs. */
+const LOADERS: Record<CategoryKey, (p: LoaderParams) => Promise<NormalizedResult[]>> = {
+  families: async (p) => unwrapList<Family>((await familyApi.getAll(p as any)).data).map(mapFamily),
+  donors: async (p) => unwrapList<Donor>((await donorApi.getAll(p as any)).data).map(mapDonor),
+  events: async (p) => unwrapList<Event>((await eventApi.getAll(p as any)).data).map(mapEvent),
+  donations: async (p) => unwrapList<Donation>((await donationApi.getAll(p as any)).data).map(mapDonation), // requires `search` added to DonationFilters
 };
 
-const CATEGORY_ORDER: CategoryKey[] = ["families", "donors", "events", "donations"];
+const subtitleParts = (subtitle: string) =>
+  subtitle
+    .split(" · ")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 function HighlightedText({ text, query }: { text: string; query: string }) {
-  if (text == null) return null;
-  if (!query.trim()) return <>{text}</>;
-  const idx = text.toLowerCase().indexOf(query.toLowerCase());
+  if (!text) return null;
+  const needle = query.trim();
+  if (!needle) return <>{text}</>;
+  const idx = text.toLowerCase().indexOf(needle.toLowerCase());
   if (idx === -1) return <>{text}</>;
   return (
     <>
       {text.slice(0, idx)}
-      <span className="text-primary font-semibold">{text.slice(idx, idx + query.length)}</span>
-      {text.slice(idx + query.length)}
+      <mark className="rounded-[3px] bg-primary/15 text-inherit">{text.slice(idx, idx + needle.length)}</mark>
+      {text.slice(idx + needle.length)}
     </>
   );
 }
 
+const Kbd = ({ children, k }: { children: ReactNode; k?: string }) => (
+  <kbd
+    data-k={k}
+    className="gsp-kbd inline-flex h-5 min-w-[20px] items-center justify-center rounded border border-border bg-foreground/[0.04] px-1.5 text-[10px] font-medium leading-none text-muted-foreground"
+  >
+    {children}
+  </kbd>
+);
+
+const formatCount = (n: number, cap: number) => (n >= cap ? `${n}+` : `${n}`);
+
 // ---------------------------------------------------------------------------
-// Shared results list — rendered by both the desktop dropdown and the
-// mobile full-screen sheet so the two surfaces can't drift apart.
+// The palette
 // ---------------------------------------------------------------------------
-interface SearchResultsListProps {
-  results: CategorizedResults;
-  flatResults: NormalizedResult[];
-  activeIndex: number;
-  onHoverIndex: (index: number) => void;
-  onSelect: (result: NormalizedResult) => void;
-  query: string;
-  isLoading: boolean;
-  showHint: boolean;
-  showEmpty: boolean;
-  dense?: boolean;
+type LenisLike = { stop?: () => void; start?: () => void };
+
+interface DragState {
+  id: number;
+  startY: number;
+  lastY: number;
+  lastT: number;
+  v: number;
+  dy: number;
 }
 
-function SearchResultsList({
-  results,
-  flatResults,
-  activeIndex,
-  onHoverIndex,
-  onSelect,
-  query,
-  isLoading,
-  showHint,
-  showEmpty,
-  dense = false,
-}: SearchResultsListProps) {
+interface PaletteProps {
+  /** it is on its way out: it stays mounted until its exit animation ends */
+  closing: boolean;
+  /** set when the pull-down opened it: the sheet grows out of this box */
+  from: PullRect | null;
+  /** animated = play the exit first; otherwise unmount at once (a drag has already carried it away) */
+  onClose: (animated: boolean) => void;
+  onExited: () => void;
+}
+
+function SearchPalette({ closing, from, onClose, onExited }: PaletteProps) {
   const { t } = useTranslation();
-  const rowPadding = dense ? "py-2.5" : "py-3";
+  const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const uid = useId();
+  const listId = `${uid}-list`;
+  const optionId = useCallback((key: string) => `${uid}-opt-${key}`, [uid]);
 
-  if (showHint) {
-    return (
-      <p className="px-3 py-4 text-sm text-muted-foreground text-center">
-        {t("dashboard.search.minChars", `Keep typing (${MIN_QUERY_LENGTH}+ characters)...`)}
-      </p>
-    );
-  }
+  const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<Scope>("all");
+  const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [retryNonce, setRetryNonce] = useState(0);
+  /** a retry is running: the old (partial) answer stays on screen, but it no longer counts as the answer */
+  const [retrying, setRetrying] = useState(false);
+  const [queued, setQueued] = useState(false);
+  const [recent] = useState<NormalizedResult[]>(readRecent);
 
-  if (isLoading) {
-    return (
-      <div className="p-3 space-y-3">
-        {[...Array(3)].map((_, i) => (
-          <div key={i} className="h-4 w-3/4 rounded bg-muted animate-pulse" />
-        ))}
-      </div>
-    );
-  }
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const lanternRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const chipRefs = useRef<Partial<Record<Scope, HTMLButtonElement | null>>>({});
+  const requestIdRef = useRef(0);
+  const queuedRef = useRef(false);
+  /** who moved the selection last: decides the glide time and whether the list scrolls to follow it */
+  const navSourceRef = useRef<"key" | "key-repeat" | "pointer">("pointer");
+  const lastPointerRef = useRef({ x: -1, y: -1 });
+  const placedRef = useRef({ placed: false, y: 0, signature: "" });
+  const dragRef = useRef<DragState | null>(null);
 
-  if (showEmpty) {
-    return (
-      <div className="px-3 py-6 text-center">
-        <SearchX className="w-5 h-5 text-muted-foreground mx-auto mb-2" />
-        <p className="text-sm text-muted-foreground">
-          {t("dashboard.search.noResults", `No results for "${query}"`)}
-        </p>
-      </div>
-    );
-  }
+  const q = query.trim();
+  const qLower = q.toLowerCase();
+  const debouncedQuery = useDebouncedValue(q, DEBOUNCE_MS);
+  const mode: "browse" | "hint" | "results" =
+    q.length === 0 ? "browse" : q.length < MIN_QUERY_LENGTH ? "hint" : "results";
+  /** these results are for the text on screen, whatever the scope */
+  const sameQuery = search.q === qLower;
+  /** ...and for the scope too, and the debounce has caught up (no one-frame "No results" flash) */
+  const settled = mode === "results" && !retrying && debouncedQuery === q && sameQuery && search.scope === scope;
+  const pending = mode === "results" && !settled;
+  const recordsFresh = settled || sameQuery;
 
-  return (
-    <>
-      {CATEGORY_ORDER.map((cat) => {
-        const items = results[cat];
-        if (items.length === 0) return null;
-        const meta = CATEGORY_META[cat];
-        const Icon = meta.icon;
+  // focus in, lock the page behind us, give everything back on the way out
+  useLayoutEffect(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
-        return (
-          <div key={cat}>
-            <div className="px-3 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {t(meta.labelKey, meta.fallbackLabel)}
-            </div>
-            {items.map((item) => {
-              const flatIdx = flatResults.findIndex((r) => r.id === item.id && r.category === item.category);
-              const isActive = flatIdx === activeIndex;
-              return (
-                <button
-                  key={`${item.category}-${item.id}`}
-                  id={`search-option-${item.id}`}
-                  role="option"
-                  aria-selected={isActive}
-                  onMouseEnter={() => onHoverIndex(flatIdx)}
-                  onClick={() => onSelect(item)}
-                  className={`w-full flex items-start gap-3 px-3 ${rowPadding} text-left transition-colors ${
-                    isActive ? "bg-muted" : "hover:bg-muted/60"
-                  }`}
+  useEffect(() => {
+    const w = window as unknown as { lenis?: LenisLike; __lenis?: LenisLike };
+    const lenis = w.lenis || w.__lenis;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    lenis?.stop?.();
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      lenis?.start?.();
+    };
+  }, []);
+
+  // Phones: the sheet lives in the *visual* viewport, so it sits right on top of the on-screen keyboard
+  // instead of hiding behind it. Written straight onto the root (no CSS variable: those inherit, and
+  // every descendant would restyle on each resize).
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (!root || !vv || !isMobile) return;
+    const sync = () => {
+      root.style.top = `${vv.offsetTop}px`;
+      root.style.height = `${vv.height}px`;
+      root.style.bottom = "auto";
+      root.dataset.kb = window.innerHeight - vv.height > 120 ? "true" : "false";
+    };
+    sync();
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    return () => {
+      vv.removeEventListener("resize", sync);
+      vv.removeEventListener("scroll", sync);
+      root.style.top = "";
+      root.style.height = "";
+      root.style.bottom = "";
+      delete root.dataset.kb;
+    };
+  }, [isMobile]);
+
+  // Opened by the pull-down: the sheet grows out of the pill the finger was holding. The card starts
+  // clipped to the pill's box and the clip opens to the whole sheet, in the same frame the pill goes
+  // away. (Reduced motion skips it and fades in like any other open.)
+  const pulled = !!from && isMobile && !reducedMotion();
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+    if (!pulled || !from || !card) return;
+    const r = card.getBoundingClientRect();
+    const rad = from.height / 2;
+    const start = `inset(${from.top - r.top}px ${r.right - (from.left + from.width)}px ${
+      r.bottom - (from.top + from.height)
+    }px ${from.left - r.left}px round ${rad}px ${rad}px ${rad}px ${rad}px)`;
+    const end = "inset(0px 0px 0px 0px round 24px 24px 0px 0px)";
+    const anim = card.animate?.([{ clipPath: start }, { clipPath: end }], {
+      duration: PULL_EXPAND_MS,
+      easing: DRAWER_EASE,
+    });
+    return () => anim?.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // the sheet stays mounted for its exit animation; this makes sure it always leaves
+  useEffect(() => {
+    if (!closing) return;
+    const id = window.setTimeout(onExited, EXIT_FALLBACK_MS);
+    return () => window.clearTimeout(id);
+  }, [closing, onExited]);
+
+  // --- Queued Enter -------------------------------------------------------
+  const dequeue = useCallback(() => {
+    if (!queuedRef.current) return;
+    queuedRef.current = false;
+    setQueued(false);
+  }, []);
+
+  // --- Fetch orchestration ---------------------------------------------
+  useEffect(() => {
+    if (debouncedQuery.length < MIN_QUERY_LENGTH) {
+      setRetrying(false);
+      setSearch(EMPTY_SEARCH);
+      return;
+    }
+
+    const qKey = debouncedQuery.toLowerCase();
+    const cacheKey = `${scope}|${qKey}`;
+    const cached = getCached(cacheKey);
+    if (cached) {
+      setRetrying(false);
+      setSearch({ q: qKey, scope, results: cached, failed: [] });
+      setActiveIndex(0);
+      return;
+    }
+
+    const thisRequestId = ++requestIdRef.current;
+    const cats = scope === "all" ? CATEGORY_ORDER : [scope];
+    const params = { search: debouncedQuery, limit: scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT };
+
+    Promise.allSettled(cats.map((cat) => LOADERS[cat](params))).then((outcomes) => {
+      if (thisRequestId !== requestIdRef.current) return; // stale response guard
+
+      const next: CategorizedResults = { ...EMPTY_RESULTS };
+      const failed: CategoryKey[] = [];
+      outcomes.forEach((outcome, i) => {
+        if (outcome.status === "fulfilled") next[cats[i]] = outcome.value;
+        else failed.push(cats[i]);
+      });
+
+      // a failed endpoint is not "no results", so a partial answer is never cached
+      if (failed.length === 0) setCached(cacheKey, next);
+      setRetrying(false);
+      setSearch({ q: qKey, scope, results: next, failed });
+      setActiveIndex(0);
+    });
+
+    // a newer run (or unmounting) bumps the id, which discards this response
+    return () => {
+      requestIdRef.current++;
+    };
+  }, [debouncedQuery, scope, retryNonce]);
+
+  // --- What's on screen ------------------------------------------------
+  const labelOf = useCallback(
+    (cat: CategoryKey) => t(CATEGORY_META[cat].labelKey, CATEGORY_META[cat].fallbackLabel),
+    [t],
+  );
+
+  const destinations = useMemo(
+    () =>
+      DESTINATIONS.filter((d) => d.permission === null || hasPermission(d.permission)).map((d) => ({
+        ...d,
+        label: t(d.labelKey, d.fallback),
+      })),
+    [hasPermission, t],
+  );
+
+  const sections = useMemo<PaletteSection[]>(() => {
+    const inScope = (cat?: CategoryKey) => scope === "all" || cat === scope;
+    const jumpLabel = t("dashboard.search.jumpTo", "Jump to");
+
+    const goRow = (d: (typeof destinations)[number]): PaletteRow => ({
+      key: `go-${d.id}`,
+      kind: "go",
+      tone: d.tone,
+      icon: d.icon,
+      title: d.label,
+      meta: [],
+      route: d.route,
+    });
+    const recordRow = (r: NormalizedResult, kind: "recent" | "record", keyPrefix: string, i: number): PaletteRow => {
+      const meta = CATEGORY_META[r.category];
+      return {
+        key: `${keyPrefix}-${r.category}-${r.id || i}`,
+        kind,
+        tone: meta.tone,
+        icon: meta.icon,
+        title: r.title,
+        meta: subtitleParts(r.subtitle),
+        trailing: r.trailing,
+        route: r.route,
+        remember: r,
+      };
+    };
+
+    const out: PaletteSection[] = [];
+
+    if (mode === "browse") {
+      const rec = recent.filter((r) => inScope(r.category));
+      if (rec.length > 0) {
+        out.push({
+          id: "recent",
+          kind: "recent",
+          label: t("dashboard.search.recent", "Recent"),
+          rows: rec.map((r, i) => recordRow(r, "recent", "recent", i)),
+        });
+      }
+      const go = destinations.filter((d) => scope === "all" || d.category === scope);
+      if (go.length > 0) out.push({ id: "go", kind: "go", label: jumpLabel, rows: go.map(goRow) });
+      return out;
+    }
+
+    // typing: sections that match the text come first, and they never wait for the network
+    if (scope === "all") {
+      const go = destinations.filter((d) => d.label.toLowerCase().startsWith(qLower));
+      if (go.length > 0) out.push({ id: "go", kind: "go", label: jumpLabel, rows: go.map(goRow) });
+    }
+
+    if (mode === "results") {
+      const cap = scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT;
+      for (const cat of CATEGORY_ORDER) {
+        if (!inScope(cat)) continue;
+        const list = search.results[cat];
+        if (list.length === 0) continue;
+        out.push({
+          id: cat,
+          kind: "records",
+          label: labelOf(cat),
+          category: cat,
+          count: list.length,
+          more: list.length >= cap,
+          rows: list.map((r, i) => recordRow(r, "record", "r", i)),
+        });
+      }
+    }
+    return out;
+  }, [mode, scope, qLower, recent, destinations, search.results, labelOf, t]);
+
+  const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections]);
+  const signature = useMemo(() => rows.map((r) => r.key).join("|"), [rows]);
+  const indexByKey = useMemo(() => new Map(rows.map((r, i) => [r.key, i])), [rows]);
+  const active = rows.length > 0 ? Math.min(activeIndex, rows.length - 1) : -1;
+  const activeKey = active >= 0 ? rows[active].key : null;
+  const hasRecordRows = sections.some((s) => s.kind === "records");
+
+  const attempted = scope === "all" ? CATEGORY_ORDER.length : 1;
+  const failedNow = settled ? search.failed : [];
+  const showSkeleton = pending && !hasRecordRows;
+  const showErrorState = settled && failedNow.length === attempted && rows.length === 0;
+  const showErrorNote = settled && failedNow.length > 0 && !showErrorState;
+  const showEmpty = settled && failedNow.length === 0 && rows.length === 0;
+  const showNoMatchNote = settled && failedNow.length === 0 && !hasRecordRows && rows.length > 0;
+  const stale = pending && !sameQuery && hasRecordRows;
+  const hasRows = rows.length > 0;
+
+  /** counts on the chips, once the answer is complete (All shows each section, a scope shows its own) */
+  const chipCounts = useMemo(() => {
+    if (!settled) return null;
+    const cap = scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT;
+    const out: Partial<Record<Scope, { n: number; text: string }>> = {};
+    for (const cat of scope === "all" ? CATEGORY_ORDER : [scope]) {
+      if (search.failed.includes(cat)) continue; // an endpoint that failed has no count: "0" would be a lie
+      const n = search.results[cat].length;
+      out[cat] = { n, text: formatCount(n, cap) };
+    }
+    return out;
+  }, [settled, scope, search.results, search.failed]);
+
+  // --- The lantern: glide to the active row ---------------------------------
+  // A CSS transition on `transform` (.gsp-lantern): compositor-only, and it retargets from wherever
+  // the pebble is, so held or rapid keys never restart it from zero. Rows are all one height, so only
+  // `translate` ever changes.
+  const activeKeyRef = useRef<string | null>(null);
+  activeKeyRef.current = activeKey;
+  const signatureRef = useRef("");
+  signatureRef.current = signature;
+
+  const placeLantern = useCallback(
+    (allowGlide: boolean) => {
+      const lantern = lanternRef.current;
+      const list = listRef.current;
+      const key = activeKeyRef.current;
+      const row = key ? document.getElementById(optionId(key)) : null;
+      if (!lantern || !list || !row) {
+        if (lantern) lantern.dataset.show = "false";
+        placedRef.current.placed = false;
+        return;
+      }
+      // offsetTop ignores transforms, so a sheet that is still sliding in measures correctly
+      const y =
+        row.offsetParent === list ? row.offsetTop : row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      const prev = placedRef.current;
+      const source = navSourceRef.current;
+      const glide =
+        allowGlide &&
+        prev.placed &&
+        prev.signature === signatureRef.current &&
+        source !== "key-repeat" &&
+        !reducedMotion();
+      const dist = Math.abs(y - prev.y);
+      const ms =
+        source === "pointer"
+          ? Math.min(GLIDE_POINTER_MAX_MS, GLIDE_POINTER_MIN_MS + dist * 0.1)
+          : Math.min(GLIDE_KEY_MAX_MS, GLIDE_KEY_MIN_MS + dist * 0.04);
+
+      lantern.dataset.glide = glide ? "true" : "false";
+      lantern.style.setProperty("--glide", `${Math.round(ms)}ms`);
+      lantern.style.transform = `translate3d(0, ${y}px, 0)`;
+      lantern.dataset.show = "true";
+      placedRef.current = { placed: true, y, signature: signatureRef.current };
+    },
+    [optionId],
+  );
+
+  useLayoutEffect(() => {
+    placeLantern(true);
+  }, [activeKey, signature, placeLantern]);
+
+  // the list changed height (skeleton -> rows, a note appearing): re-measure, never travel
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    let lastHeight = list.offsetHeight;
+    const ro = new ResizeObserver(() => {
+      if (list.offsetHeight === lastHeight) return;
+      lastHeight = list.offsetHeight;
+      placeLantern(false);
+    });
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [placeLantern, hasRows]);
+
+  // keyboard moves keep the active row in view, clear of the sticky headers; the mouse never scrolls the list
+  useEffect(() => {
+    if (navSourceRef.current === "pointer" || !activeKey) return;
+    const body = bodyRef.current;
+    const list = listRef.current;
+    const row = document.getElementById(optionId(activeKey));
+    if (!body || !list || !row) return;
+    const top = row.offsetTop + list.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top - HEADER_CLEARANCE < body.scrollTop) body.scrollTop = Math.max(0, top - HEADER_CLEARANCE);
+    else if (bottom + 8 > body.scrollTop + body.clientHeight) body.scrollTop = bottom + 8 - body.clientHeight;
+  }, [activeKey, optionId]);
+
+  // --- Opening things -----------------------------------------------------
+  const openRow = useCallback(
+    (row: PaletteRow) => {
+      if (row.remember) pushRecent(row.remember);
+      navigate(row.route);
+      onClose(true);
+    },
+    [navigate, onClose],
+  );
+
+  const openInNewTab = useCallback(
+    (row: PaletteRow) => {
+      // the anchor's href already carries the router's basename; the palette stays open for the next one
+      const href = document.getElementById(optionId(row.key))?.getAttribute("href") ?? row.route;
+      if (row.remember) pushRecent(row.remember);
+      window.open(href, "_blank", "noopener,noreferrer");
+    },
+    [optionId],
+  );
+
+  // Enter pressed while results were still in flight: open the top match as soon as it lands
+  useEffect(() => {
+    if (!queuedRef.current) return;
+    if (mode !== "results") {
+      dequeue();
+      return;
+    }
+    if (!settled) return;
+    dequeue();
+    const first = rows[0];
+    if (first) openRow(first);
+  }, [mode, settled, rows, dequeue, openRow]);
+
+  // --- Scope ----------------------------------------------------------------
+  const changeScope = useCallback(
+    (next: Scope) => {
+      navSourceRef.current = "pointer";
+      dequeue();
+      setScope(next);
+      setActiveIndex(0);
+      if (bodyRef.current) bodyRef.current.scrollTop = 0;
+      inputRef.current?.focus({ preventScroll: true });
+    },
+    [dequeue],
+  );
+
+  const cycleScope = useCallback(
+    (dir: 1 | -1) => changeScope(SCOPES[(SCOPES.indexOf(scope) + dir + SCOPES.length) % SCOPES.length]),
+    [scope, changeScope],
+  );
+
+  // keep the chosen chip inside the (swipeable) chip row
+  const firstScopeRun = useRef(true);
+  useEffect(() => {
+    if (firstScopeRun.current) {
+      firstScopeRun.current = false;
+      return;
+    }
+    const chip = chipRefs.current[scope];
+    const bar = chipsRef.current;
+    if (!chip || !bar) return;
+    const left = chip.offsetLeft - 12;
+    const right = chip.offsetLeft + chip.offsetWidth + 12;
+    if (left < bar.scrollLeft) bar.scrollLeft = left;
+    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+  }, [scope]);
+
+  // --- Keyboard -----------------------------------------------------------
+  const onInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    navSourceRef.current = "pointer";
+    dequeue();
+    setQuery(e.target.value);
+    setActiveIndex(0);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
+
+  const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (isImeEvent(e)) return;
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      dequeue();
+      if (rows.length === 0) return;
+      navSourceRef.current = e.repeat ? "key-repeat" : "key";
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActiveIndex((i) => (Math.min(i, rows.length - 1) + step + rows.length) % rows.length);
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.repeat) return;
+      const newTab = e.metaKey || e.ctrlKey;
+      const row = rows[active];
+      // local rows are always current; records only once they belong to what is typed
+      if (row && (row.kind !== "record" || recordsFresh)) {
+        if (newTab) openInNewTab(row);
+        else openRow(row);
+        return;
+      }
+      if (mode === "results" && !newTab) {
+        queuedRef.current = true;
+        setQueued(true);
+      }
+      return;
+    }
+
+    // Backspace on an empty field leaves the scope, the way it removes a token
+    if (e.key === "Backspace" && query === "" && scope !== "all") {
+      e.preventDefault();
+      changeScope("all");
+    }
+  };
+
+  // Escape closes from anywhere in the card. Tab cycles the scope: the focus never leaves the field
+  // (the clear/close buttons are duplicates of Esc and delete), so it is free to mean something here.
+  const onCardKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const cap = KEYCAP[e.key] as string | undefined;
+    if (cap && footRef.current) footRef.current.dataset.key = cap;
+    if (isImeEvent(e)) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(true);
+      return;
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      cycleScope(e.shiftKey ? -1 : 1);
+    }
+  };
+  const onCardKeyUp = () => {
+    if (footRef.current) delete footRef.current.dataset.key;
+  };
+
+  // --- Pointer on rows ----------------------------------------------------
+  const onRowPointerMove = (e: ReactPointerEvent<HTMLAnchorElement>, index: number) => {
+    if (e.pointerType === "touch") return;
+    // a list that scrolls under a still mouse fires fake moves: only a real move may take the selection
+    const last = lastPointerRef.current;
+    if (e.clientX === last.x && e.clientY === last.y) return;
+    lastPointerRef.current = { x: e.clientX, y: e.clientY };
+    navSourceRef.current = "pointer";
+    if (index !== active) setActiveIndex(index);
+  };
+  const pressRow = (e: ReactPointerEvent<HTMLElement>) => {
+    e.currentTarget.dataset.pressed = "true";
+  };
+  const releaseRow = (e: ReactPointerEvent<HTMLElement>) => {
+    delete e.currentTarget.dataset.pressed;
+  };
+  const onRowClick = (e: ReactMouseEvent<HTMLAnchorElement>, row: PaletteRow) => {
+    if (row.remember) pushRecent(row.remember);
+    // a modified click is the browser opening a tab: keep the palette for the next pick
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    onClose(true);
+  };
+
+  // --- Sheet drag (phones): the grabber follows the finger, a flick or a long pull sends it away ----
+  // Straight onto `style.transform`, never through state: no re-render per pointermove.
+  const onGrabDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const card = cardRef.current;
+    if (!card || e.button !== 0 || dragRef.current) return; // a second finger never takes over
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { id: e.pointerId, startY: e.clientY, lastY: e.clientY, lastT: e.timeStamp, v: 0, dy: 0 };
+    card.style.transition = "none";
+  };
+  const onGrabMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    const card = cardRef.current;
+    if (!d || d.id !== e.pointerId || !card) return;
+    const raw = e.clientY - d.startY;
+    // pulling up meets friction instead of a wall
+    const dy = raw >= 0 ? raw : -Math.min(DRAG_RUBBER_MAX_PX, 2.4 * Math.sqrt(-raw));
+    const dt = e.timeStamp - d.lastT;
+    if (dt > 0) d.v = (e.clientY - d.lastY) / dt;
+    d.lastY = e.clientY;
+    d.lastT = e.timeStamp;
+    d.dy = dy;
+    card.style.transform = `translate3d(0, ${dy}px, 0)`;
+    if (scrimRef.current) scrimRef.current.style.opacity = String(Math.max(0, 1 - Math.max(0, dy) / card.offsetHeight));
+  };
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const d = dragRef.current;
+    const card = cardRef.current;
+    if (!d || d.id !== e.pointerId || !card) return;
+    dragRef.current = null;
+    const scrim = scrimRef.current;
+    const ms = reducedMotion() ? 0 : 200;
+    const farEnough = d.dy > Math.min(DRAG_DISMISS_MAX_PX, card.offsetHeight * 0.25);
+    const dismiss = !cancelled && (farEnough || (d.v > DRAG_FLICK_PX_PER_MS && d.dy > DRAG_FLICK_MIN_PX));
+    card.style.transition = ms ? `transform ${ms}ms var(--gsp-ease-drawer)` : "none";
+    if (scrim) scrim.style.transition = ms ? `opacity ${ms}ms ease` : "none";
+    if (dismiss) {
+      // it is already out of sight by the time the palette unmounts, so no second animation
+      card.style.transform = "translate3d(0, 100%, 0)";
+      if (scrim) scrim.style.opacity = "0";
+      window.setTimeout(() => onClose(false), ms);
+    } else {
+      card.style.transform = "translate3d(0, 0, 0)";
+      if (scrim) scrim.style.opacity = "1";
+      window.setTimeout(() => {
+        card.style.transition = "";
+        card.style.transform = "";
+        if (scrim) {
+          scrim.style.transition = "";
+          scrim.style.opacity = "";
+        }
+      }, ms + 20);
+    }
+  };
+
+  const onCardAnimationEnd = (e: ReactAnimationEvent<HTMLDivElement>) => {
+    if (closing && e.target === e.currentTarget) onExited();
+  };
+
+  // --- Copy ---------------------------------------------------------------
+  const scopeLabel = (s: Scope) => (s === "all" ? t("dashboard.search.scopeAll", "All") : labelOf(s));
+  const placeholder =
+    scope === "all"
+      ? t("dashboard.header.searchPlaceholder", "Search families, donors, events...")
+      : t(CATEGORY_META[scope].placeholderKey, CATEGORY_META[scope].placeholderFallback);
+  const failedWhat = failedNow.map(labelOf).join(", ");
+  const retry = () => {
+    setRetrying(true);
+    setRetryNonce((n) => n + 1);
+  };
+  const resultCountText = t("dashboard.search.resultCount", {
+    defaultValue: "{{count}} results",
+    count: rows.filter((r) => r.kind === "record").length,
+  });
+
+  // screen readers hear the scope and the count once the list has caught up with the typing
+  const srStatus = [
+    scope !== "all" ? scopeLabel(scope) : "",
+    mode === "results" && settled
+      ? showErrorState || showErrorNote
+        ? t("dashboard.search.failedSome", {
+            defaultValue: "Couldn't load {{what}}",
+            what: failedWhat,
+            interpolation: { escapeValue: false },
+          })
+        : resultCountText
+      : "",
+  ]
+    .filter(Boolean)
+    .join(": ");
+
+  const footStatus = queued
+    ? t("dashboard.search.opening", "Opening the top match...")
+    : pending
+      ? t("dashboard.search.searching", "Searching...")
+      : settled && failedNow.length === 0
+        ? resultCountText
+        : "";
+
+  // --- Render -------------------------------------------------------------
+  const keepInputFocus = (e: ReactMouseEvent) => e.preventDefault();
+
+  return createPortal(
+    <div
+      ref={rootRef}
+      className="gsp-root"
+      data-closing={closing ? "true" : "false"}
+      data-via={pulled ? "pull" : "tap"}
+    >
+      <div ref={scrimRef} className="gsp-scrim" aria-hidden="true" onClick={() => onClose(true)} />
+
+      <div
+        ref={cardRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("dashboard.search.dialogLabel", "Search")}
+        onKeyDown={onCardKeyDown}
+        onKeyUp={onCardKeyUp}
+        onAnimationEnd={onCardAnimationEnd}
+        className="gsp-card border border-border bg-popover text-popover-foreground"
+      >
+        {isMobile && (
+          <div
+            className="gsp-grab text-foreground"
+            aria-hidden="true"
+            onPointerDown={onGrabDown}
+            onPointerMove={onGrabMove}
+            onPointerUp={(e) => endDrag(e, false)}
+            onPointerCancel={(e) => endDrag(e, true)}
+          />
+        )}
+
+        {/* input */}
+        <div className="gsp-head border-b border-border">
+          <Search className="gsp-head__icon text-muted-foreground" aria-hidden="true" />
+          <input
+            ref={inputRef}
+            type="text"
+            role="combobox"
+            aria-expanded={hasRows}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
+            aria-label={t("dashboard.search.dialogLabel", "Search")}
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            value={query}
+            onChange={onInputChange}
+            onKeyDown={onInputKeyDown}
+            placeholder={placeholder}
+            className="gsp-input caret-primary placeholder:text-muted-foreground"
+          />
+          {query && (
+            <button
+              type="button"
+              onMouseDown={keepInputFocus}
+              onClick={() => {
+                dequeue();
+                setQuery("");
+                setActiveIndex(0);
+                inputRef.current?.focus({ preventScroll: true });
+              }}
+              aria-label={t("dashboard.search.clear", "Clear search")}
+              className="gsp-iconbtn text-muted-foreground"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onClose(true)}
+            aria-label={isMobile ? undefined : t("dashboard.search.close", "Close search")}
+            className="gsp-esc text-muted-foreground"
+          >
+            {isMobile ? <span className="gsp-cancel">{t("dashboard.search.cancel", "Cancel")}</span> : <Kbd>Esc</Kbd>}
+          </button>
+          <div className="gsp-ember text-primary" data-on={pending ? "true" : "false"} aria-hidden="true" />
+        </div>
+
+        {/* scope */}
+        <div
+          ref={chipsRef}
+          className="gsp-chips"
+          role="radiogroup"
+          aria-label={t("dashboard.search.scope", "Search in")}
+        >
+          {SCOPES.map((s) => {
+            const count = chipCounts?.[s];
+            const selected = scope === s;
+            return (
+              <button
+                key={s}
+                ref={(el) => {
+                  chipRefs.current[s] = el;
+                }}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                tabIndex={-1}
+                data-empty={count && count.n === 0 ? "true" : undefined}
+                onMouseDown={keepInputFocus}
+                onClick={() => changeScope(s)}
+                className={cn("gsp-chip", selected ? "text-primary" : "text-muted-foreground")}
+              >
+                {scopeLabel(s)}
+                {count && <span className="gsp-chip__n">{count.text}</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* body */}
+        <div ref={bodyRef} data-lenis-prevent className="gsp-body">
+          {hasRows && (
+            <div ref={listRef} id={listId} role="listbox" aria-busy={pending} aria-label={t("dashboard.search.dialogLabel", "Search")} className="gsp-list">
+              <div ref={lanternRef} className="gsp-lantern" aria-hidden="true">
+                <div className="gsp-lantern__ember text-primary" />
+                <div className="gsp-lantern__pebble" />
+                <div className="gsp-lantern__bar text-primary" />
+              </div>
+
+              {sections.map((section) => (
+                <div
+                  key={section.id}
+                  role="group"
+                  aria-labelledby={`${uid}-g-${section.id}`}
+                  className="gsp-group"
+                  data-stale={section.kind === "records" && stale ? "true" : undefined}
                 >
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${meta.iconBg}`}>
-                    <Icon className={`w-4 h-4 ${meta.iconColor}`} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground truncate">
-                      <HighlightedText text={item.title} query={query} />
-                    </p>
-                    {item.subtitle && (
-                      <p className="text-xs text-muted-foreground truncate">{item.subtitle}</p>
+                  <div className="gsp-headline bg-popover text-muted-foreground">
+                    <span id={`${uid}-g-${section.id}`}>{section.label}</span>
+                    {section.count != null && (
+                      <span className="gsp-headline__count">
+                        {formatCount(section.count, scope === "all" ? RESULTS_PER_CATEGORY : SCOPED_LIMIT)}
+                      </span>
+                    )}
+                    {section.more && scope === "all" && section.category && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onMouseDown={keepInputFocus}
+                        onClick={() => changeScope(section.category as CategoryKey)}
+                        className="gsp-more text-primary"
+                      >
+                        {t("dashboard.search.seeAll", "See all")}
+                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
                     )}
                   </div>
+
+                  {section.rows.map((row) => {
+                    const index = indexByKey.get(row.key) ?? -1;
+                    const isActive = index === active;
+                    const tone = TONES[row.tone];
+                    const Icon = row.icon;
+                    // records are highlighted by the query they were fetched for, sections by what is typed
+                    const highlight = row.kind === "record" ? search.q : row.kind === "go" ? (mode === "browse" ? "" : q) : "";
+                    return (
+                      <Link
+                        key={row.key}
+                        id={optionId(row.key)}
+                        to={row.route}
+                        role="option"
+                        aria-selected={isActive}
+                        tabIndex={-1}
+                        draggable={false}
+                        data-active={isActive}
+                        className="gsp-row"
+                        onMouseDown={keepInputFocus /* keep focus in the input */}
+                        onPointerMove={(e) => onRowPointerMove(e, index)}
+                        onPointerDown={pressRow}
+                        onPointerUp={releaseRow}
+                        onPointerCancel={releaseRow}
+                        onPointerLeave={releaseRow}
+                        onClick={(e) => onRowClick(e, row)}
+                      >
+                        <span className={cn("gsp-row__icon", tone.bg, tone.color)}>
+                          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                        </span>
+                        <span className="gsp-row__text">
+                          <span className="gsp-row__title">
+                            <HighlightedText text={row.title} query={highlight} />
+                          </span>
+                          {row.meta.length > 0 && (
+                            <span className="gsp-row__meta text-muted-foreground">
+                              {row.meta.map((part, i) => (
+                                <span key={`${i}-${part}`}>{part}</span>
+                              ))}
+                            </span>
+                          )}
+                        </span>
+                        {row.trailing && <span className="gsp-row__trail">{row.trailing}</span>}
+                        <CornerDownLeft className="gsp-row__enter text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {mode === "hint" && (
+            <p className={cn("text-center text-sm text-muted-foreground", hasRows ? "gsp-note justify-center" : "px-3 py-8")}>
+              {t("dashboard.search.minChars", {
+                defaultValue: "Keep typing ({{min}}+ characters)...",
+                min: MIN_QUERY_LENGTH,
+              })}
+            </p>
+          )}
+
+          {showSkeleton && (
+            <div aria-hidden="true">
+              {Array.from({ length: hasRows ? 2 : 4 }, (_, i) => (
+                <div key={i} className="gsp-skel">
+                  <div className="h-9 w-9 shrink-0 animate-pulse rounded-[10px] bg-muted" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-2/3 animate-pulse rounded bg-muted" />
+                    <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {showNoMatchNote && (
+            <p className="gsp-note text-muted-foreground">
+              {t("dashboard.search.noRecords", {
+                defaultValue: "No records match “{{q}}”",
+                q,
+                interpolation: { escapeValue: false },
+              })}
+            </p>
+          )}
+
+          {showErrorNote && (
+            <div className="gsp-note text-muted-foreground">
+              <span>
+                {t("dashboard.search.failedSome", {
+                  defaultValue: "Couldn't load {{what}}",
+                  what: failedWhat,
+                  interpolation: { escapeValue: false },
+                })}
+              </span>
+              <button
+                type="button"
+                onMouseDown={keepInputFocus}
+                onClick={retry}
+                className="gsp-more text-primary"
+              >
+                <RefreshCw className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                {t("dashboard.search.retry", "Retry")}
+              </button>
+            </div>
+          )}
+
+          {showEmpty && (
+            <div className="gsp-state">
+              <span className="gsp-state__icon bg-foreground/[0.06] text-muted-foreground">
+                <SearchX className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <p className="gsp-state__title">
+                {t("dashboard.search.noResults", {
+                  defaultValue: "No results for “{{q}}”",
+                  q,
+                  interpolation: { escapeValue: false },
+                })}
+              </p>
+              <p className="gsp-state__hint text-muted-foreground">
+                {scope === "all"
+                  ? t("dashboard.search.noResultsHint", "Try a name, a family code or an event title.")
+                  : t("dashboard.search.noResultsScoped", "Nothing in this section. Try searching everywhere.")}
+              </p>
+              {scope !== "all" && (
+                <button type="button" onMouseDown={keepInputFocus} onClick={() => changeScope("all")} className="gsp-action">
+                  {t("dashboard.search.searchEverywhere", "Search everywhere")}
                 </button>
-              );
-            })}
+              )}
+            </div>
+          )}
+
+          {showErrorState && (
+            <div className="gsp-state">
+              <span className="gsp-state__icon bg-destructive/10 text-destructive">
+                <CloudOff className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <p className="gsp-state__title">{t("dashboard.search.failedAll", "The search didn't go through")}</p>
+              <p className="gsp-state__hint text-muted-foreground">
+                {t("dashboard.search.failedHint", "Check your connection, then try again.")}
+              </p>
+              <button type="button" onMouseDown={keepInputFocus} onClick={retry} className="gsp-action">
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                {t("dashboard.search.retry", "Retry")}
+              </button>
+            </div>
+          )}
+
+          {mode === "browse" && !hasRows && (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              {t("dashboard.search.idle", "Search families, donors, events and donations.")}
+            </p>
+          )}
+
+          <div className="sr-only" role="status" aria-live="polite">
+            {srStatus}
           </div>
-        );
-      })}
-    </>
+        </div>
+
+        {/* key hints (desktop): the keycaps light up as you press them */}
+        {!isMobile && (
+          <div ref={footRef} className="gsp-foot border-t border-border text-muted-foreground">
+            <span className="gsp-hint">
+              <span className="gsp-kbds">
+                <Kbd k="up">↑</Kbd>
+                <Kbd k="down">↓</Kbd>
+              </span>
+              {t("dashboard.search.hintNavigate", "Navigate")}
+            </span>
+            <span className="gsp-hint">
+              <Kbd k="enter">
+                <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+              </Kbd>
+              {t("dashboard.search.hintOpen", "Open")}
+            </span>
+            {rows.some((r) => r.remember) && (
+              <span className="gsp-hint">
+                <span className="gsp-kbds">
+                  <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd>
+                  <Kbd k="enter">
+                    <CornerDownLeft className="h-3 w-3" aria-hidden="true" />
+                  </Kbd>
+                </span>
+                {t("dashboard.search.hintNewTab", "New tab")}
+              </span>
+            )}
+            <span className="gsp-hint">
+              <Kbd k="tab">Tab</Kbd>
+              {t("dashboard.search.hintScope", "Scope")}
+            </span>
+            <span className="gsp-foot__status" aria-hidden="true">
+              {footStatus}
+            </span>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }
 
 // ---------------------------------------------------------------------------
-// Main component
+// Pull down to search (phones)
+//
+// At the very top of a page, a deliberate pull down brings the search up, the way iOS lists give up their
+// search field. The pull has to START at the top (a flick that merely lands there does nothing), is
+// direction-locked (a sideways swipe never counts), follows the finger with resistance, and opens only if
+// it is still past the arm point when the finger lifts. Listeners are passive, so the page scrolls exactly
+// as before. The browser's own pull-to-refresh would race the same gesture, so it is switched off
+// (overscroll-behavior) while this is active. Opt a region out with data-no-pull-search.
+// ---------------------------------------------------------------------------
+
+/** can a pull that starts on this element begin? Only when nothing on the page is scrolled and nothing else is up. */
+function pullAllowed(target: EventTarget | null): boolean {
+  const el = target instanceof Element ? target : null;
+  if (!el) return false;
+  // fields, the mobile drawer (aside), dialogs, and anything that opted out
+  if (
+    el.closest(
+      'input, textarea, select, aside, [contenteditable=""], [contenteditable="true"], [role="dialog"], [aria-modal="true"], [data-no-pull-search]',
+    )
+  ) {
+    return false;
+  }
+  if (document.body.style.overflow === "hidden" || document.body.classList.contains("modal-scroll-lock")) return false;
+  const root = document.scrollingElement ?? document.documentElement;
+  if (root.scrollTop > 0 || window.scrollY > 0) return false;
+  const main = document.querySelector("main");
+  if (main && main.scrollTop > 0) return false;
+  for (let n: Element | null = el; n && n !== document.documentElement; n = n.parentElement) {
+    if (n.scrollTop > 0) return false;
+  }
+  return true;
+}
+
+function usePullToSearch(
+  enabled: boolean,
+  pillRef: RefObject<HTMLDivElement | null>,
+  scrimRef: RefObject<HTMLDivElement | null>,
+  onCommit: (from: PullRect) => void,
+) {
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+
+  useEffect(() => {
+    const pill = pillRef.current;
+    const scrim = scrimRef.current;
+    if (!enabled || !pill || !scrim) return;
+
+    const html = document.documentElement;
+    const prevHtml = html.style.overscrollBehaviorY;
+    const prevBody = document.body.style.overscrollBehaviorY;
+    html.style.overscrollBehaviorY = "contain";
+    document.body.style.overscrollBehaviorY = "contain";
+
+    let track: { id: number; x0: number; y0: number; engaged: boolean; armed: boolean; travel: number } | null = null;
+    let lastTravel = 0;
+    let settleTimer = 0;
+
+    // The pill slides in from above the screen and is in its slot once the pull has gone `travel`.
+    // Written straight onto the elements: no state, no re-render per touchmove.
+    const paint = (offset: number, travel: number) => {
+      const p = Math.min(1, offset / travel);
+      pill.style.transform = `translate3d(0, ${-travel * (1 - p)}px, 0) scale(${0.94 + 0.06 * p + (p >= 1 ? 0.015 : 0)})`;
+      pill.style.opacity = String(Math.min(1, p * 1.8));
+      scrim.style.opacity = String(p);
+    };
+
+    const hide = (instant: boolean) => {
+      window.clearTimeout(settleTimer);
+      const ms = instant || reducedMotion() ? 0 : 220;
+      const done = () => {
+        pill.style.visibility = "hidden";
+        scrim.style.visibility = "hidden";
+        pill.style.transition = "";
+        scrim.style.transition = "";
+        pill.dataset.armed = "false";
+      };
+      pill.style.transition = ms ? `transform ${ms}ms ${DRAWER_EASE}, opacity 150ms ease` : "none";
+      scrim.style.transition = ms ? `opacity ${ms}ms ease` : "none";
+      pill.style.transform = `translate3d(0, ${-lastTravel}px, 0) scale(0.94)`;
+      pill.style.opacity = "0";
+      scrim.style.opacity = "0";
+      if (ms) settleTimer = window.setTimeout(done, ms + 30);
+      else done();
+    };
+
+    const onStart = (e: TouchEvent) => {
+      if (track && e.touches.length > 1) {
+        // a second finger ends the pull
+        const wasEngaged = track.engaged;
+        track = null;
+        if (wasEngaged) hide(false);
+        return;
+      }
+      if (e.touches.length !== 1 || !pullAllowed(e.target)) return;
+      const t = e.touches[0];
+      lastTravel = (parseFloat(getComputedStyle(pill).top) || 0) + pill.offsetHeight + 8;
+      track = { id: t.identifier, x0: t.clientX, y0: t.clientY, engaged: false, armed: false, travel: lastTravel };
+    };
+
+    const onMove = (e: TouchEvent) => {
+      if (!track) return;
+      if (e.touches.length > 1) return;
+      const t = Array.from(e.touches).find((x) => x.identifier === track?.id);
+      if (!t) return;
+      const dx = t.clientX - track.x0;
+      const dy = t.clientY - track.y0;
+
+      if (!track.engaged) {
+        // upward or sideways is a scroll or a swipe, not a pull: leave it alone
+        if (dy < -PULL_SLOP_PX || (Math.abs(dx) > PULL_SLOP_PX && Math.abs(dx) > Math.abs(dy))) {
+          track = null;
+          return;
+        }
+        if (dy <= PULL_SLOP_PX || dy < Math.abs(dx) * 1.2) return;
+        track.engaged = true;
+        window.clearTimeout(settleTimer);
+        pill.style.visibility = "visible";
+        scrim.style.visibility = "visible";
+        pill.style.transition = "none";
+        scrim.style.transition = "none";
+      }
+
+      // resistance: the pill gives less than the finger does
+      const offset = Math.max(0, (dy - PULL_SLOP_PX) * PULL_RESIST);
+      paint(offset, track.travel);
+      const armed = offset >= track.travel;
+      if (armed !== track.armed) {
+        track.armed = armed;
+        pill.dataset.armed = armed ? "true" : "false";
+        if (armed) {
+          try {
+            navigator.vibrate?.(8); // a tick where the platform has one (Android)
+          } catch {
+            /* no haptics here */
+          }
+        }
+      }
+    };
+
+    const onEnd = (e: TouchEvent) => {
+      const cur = track;
+      track = null;
+      if (!cur || !cur.engaged) return;
+      if (e.type === "touchend" && cur.armed) {
+        // the pill is in its slot: that box is where the sheet's input row will be
+        pill.style.transition = "none";
+        pill.style.transform = "translate3d(0, 0, 0)";
+        const r = pill.getBoundingClientRect();
+        hide(true);
+        commitRef.current({ top: r.top, left: r.left, width: r.width, height: r.height });
+        return;
+      }
+      hide(false);
+    };
+
+    document.addEventListener("touchstart", onStart, { passive: true, capture: true });
+    document.addEventListener("touchmove", onMove, { passive: true });
+    document.addEventListener("touchend", onEnd, { passive: true });
+    document.addEventListener("touchcancel", onEnd, { passive: true });
+    return () => {
+      document.removeEventListener("touchstart", onStart, { capture: true });
+      document.removeEventListener("touchmove", onMove);
+      document.removeEventListener("touchend", onEnd);
+      document.removeEventListener("touchcancel", onEnd);
+      window.clearTimeout(settleTimer);
+      html.style.overscrollBehaviorY = prevHtml;
+      document.body.style.overscrollBehaviorY = prevBody;
+    };
+  }, [enabled, pillRef, scrimRef]);
+}
+
+// ---------------------------------------------------------------------------
+// Header trigger
 // ---------------------------------------------------------------------------
 interface GlobalSearchBarProps {
   className?: string;
 }
 
+interface Session {
+  /** a new id remounts the palette, so a reopen never inherits the last session's text */
+  id: number;
+  closing: boolean;
+  /** set when the pull-down opened it: the sheet grows out of this box */
+  from: PullRect | null;
+}
+
+let sessionCounter = 0;
+const newSession = (from: PullRect | null = null): Session => ({ id: ++sessionCounter, closing: false, from });
+
 const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const [session, setSession] = useState<Session | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const wasLive = useRef(false);
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const pillRef = useRef<HTMLDivElement>(null);
+  const pullScrimRef = useRef<HTMLDivElement>(null);
+  /** on screen and answering. False while it fades out, so focus can go back at once */
+  const live = session !== null && !session.closing;
 
-  const [query, setQuery] = useState("");
-  const [isOpen, setIsOpen] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [results, setResults] = useState<CategorizedResults>(EMPTY_RESULTS);
-  const [activeIndex, setActiveIndex] = useState(0);
-
-  const inputRef = useRef<HTMLInputElement>(null);
-  const mobileInputRef = useRef<HTMLInputElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const requestIdRef = useRef(0);
-
-  const debouncedQuery = useDebouncedValue(query.trim(), DEBOUNCE_MS);
-
-  const flatResults = useMemo(
-    () => CATEGORY_ORDER.flatMap((cat) => results[cat]),
-    [results]
+  const openPalette = useCallback(() => setSession((s) => (s && !s.closing ? s : newSession())), []);
+  const closePalette = useCallback(
+    (animated: boolean) => setSession((s) => (!s ? s : animated ? (s.closing ? s : { ...s, closing: true }) : null)),
+    [],
   );
+  const finishClose = useCallback(() => setSession((s) => (s && s.closing ? null : s)), []);
 
-  // --- Fetch orchestration ---------------------------------------------
-  useEffect(() => {
-    if (debouncedQuery.length < MIN_QUERY_LENGTH) {
-      setResults(EMPTY_RESULTS);
-      setIsLoading(false);
-      return;
-    }
-
-    const cached = getCached(debouncedQuery);
-    if (cached) {
-      setResults(cached);
-      setIsLoading(false);
-      return;
-    }
-
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    const thisRequestId = ++requestIdRef.current;
-
-    setIsLoading(true);
-
-    const params = { search: debouncedQuery, limit: RESULTS_PER_CATEGORY };
-
-    Promise.allSettled([
-      familyApi.getAll(params as any),
-      donorApi.getAll(params as any),
-      eventApi.getAll(params as any),
-      donationApi.getAll(params as any), // requires `search` added to DonationFilters
-    ]).then(([familiesRes, donorsRes, eventsRes, donationsRes]) => {
-      if (thisRequestId !== requestIdRef.current) return; // stale response guard
-
-      const next: CategorizedResults = {
-        families: familiesRes.status === "fulfilled" ? unwrapList<Family>(familiesRes.value.data).map(mapFamily) : [],
-        donors: donorsRes.status === "fulfilled" ? unwrapList<Donor>(donorsRes.value.data).map(mapDonor) : [],
-        events: eventsRes.status === "fulfilled" ? unwrapList<Event>(eventsRes.value.data).map(mapEvent) : [],
-        donations: donationsRes.status === "fulfilled" ? unwrapList<Donation>(donationsRes.value.data).map(mapDonation) : [],
-      };
-
-      setCached(debouncedQuery, next);
-      setResults(next);
-      setIsLoading(false);
-      setActiveIndex(0);
-    });
-
-    return () => controller.abort();
-  }, [debouncedQuery]);
-
-  // --- Outside click closes the desktop dropdown only; the mobile sheet
-  // is full-bleed so there's no "outside" — it closes via its own X/Escape.
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
-  // --- Cmd/Ctrl+K focuses the desktop input from anywhere ---------------
   useEffect(() => {
     function handleShortcut(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // Cmd/Ctrl+K toggles the palette from anywhere
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        inputRef.current?.focus();
+        setSession((s) => (s && !s.closing ? { ...s, closing: true } : newSession()));
+        return;
+      }
+      // "/" opens it, unless you are typing somewhere or another dialog is up
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing && !e.defaultPrevented) {
+        if (isEditableTarget(e.target)) return;
+        if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+        e.preventDefault();
+        openPalette();
       }
     }
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, []);
+  }, [openPalette]);
 
-  // --- Lock body scroll while the mobile sheet is open -------------------
+  // give focus back to the trigger the moment the palette starts to leave, not once it has left
   useEffect(() => {
-    if (mobileOpen) {
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = "";
-      };
-    }
-  }, [mobileOpen]);
+    if (!live && wasLive.current) triggerRef.current?.focus({ preventScroll: true });
+    wasLive.current = live;
+  }, [live]);
 
-  const closeSearch = useCallback(() => {
-    setIsOpen(false);
-    setMobileOpen(false);
-    inputRef.current?.blur();
-    mobileInputRef.current?.blur();
-  }, []);
-
-  const handleSelect = useCallback(
-    (result: NormalizedResult) => {
-      navigate(result.route);
-      setQuery("");
-      closeSearch();
-    },
-    [navigate, closeSearch]
-  );
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const searchActive = isOpen || mobileOpen;
-    if (!searchActive || flatResults.length === 0) {
-      if (e.key === "Escape") closeSearch();
-      return;
-    }
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, flatResults.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActiveIndex((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const target = flatResults[activeIndex];
-      if (target) handleSelect(target);
-    } else if (e.key === "Escape") {
-      closeSearch();
-    }
-  };
-
-  const handleClear = () => {
-    setQuery("");
-    setResults(EMPTY_RESULTS);
-    inputRef.current?.focus();
-  };
-
-  const showHint = query.trim().length > 0 && query.trim().length < MIN_QUERY_LENGTH;
-  const showEmpty = !isLoading && !showHint && debouncedQuery.length >= MIN_QUERY_LENGTH && flatResults.length === 0;
-  const isMac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
-  const activeDescendant = flatResults[activeIndex] ? `search-option-${flatResults[activeIndex].id}` : undefined;
+  // Pull down at the very top of a page (phones): see usePullToSearch. flushSync because iOS only raises
+  // the keyboard for a focus() made inside the gesture's own event, and the palette focuses its field
+  // as it mounts.
+  const pullEnabled = isMobile && session === null;
+  const commitPull = useCallback((from: PullRect) => flushSync(() => setSession(newSession(from))), []);
+  usePullToSearch(pullEnabled, pillRef, pullScrimRef, commitPull);
 
   return (
     <>
-      {/* Desktop dropdown */}
-      <div ref={containerRef} className={`relative hidden md:flex items-center flex-1 max-w-md ${className}`}>
-        <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 w-full transition-shadow focus-within:ring-2 focus-within:ring-ring">
-          <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            role="combobox"
-            aria-expanded={isOpen}
-            aria-controls="global-search-listbox"
-            aria-activedescendant={activeDescendant}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setIsOpen(true);
-            }}
-            onFocus={() => setIsOpen(true)}
-            onKeyDown={handleKeyDown}
-            placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
-            className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
-          />
-          {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
-          {!isLoading && query && (
-            <button
-              onClick={handleClear}
-              className="flex-shrink-0 text-muted-foreground hover:text-foreground"
-              aria-label={t("dashboard.search.clear", "Clear search")}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-          {!isLoading && !query && (
-            <kbd className="hidden lg:inline-flex items-center gap-0.5 rounded border border-border px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground flex-shrink-0">
-              {isMac ? "⌘" : "Ctrl"}K
-            </kbd>
-          )}
-        </div>
-
-        <div
-          id="global-search-listbox"
-          role="listbox"
-          className={`absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-xl transition-all duration-150 ease-out motion-reduce:transition-none ${
-            isOpen && query.trim().length > 0
-              ? "opacity-100 translate-y-0 visible"
-              : "opacity-0 -translate-y-1 invisible pointer-events-none"
-          }`}
-        >
-          <SearchResultsList
-            results={results}
-            flatResults={flatResults}
-            activeIndex={activeIndex}
-            onHoverIndex={setActiveIndex}
-            onSelect={handleSelect}
-            query={debouncedQuery}
-            isLoading={isLoading}
-            showHint={showHint}
-            showEmpty={showEmpty}
-            dense
-          />
-        </div>
-      </div>
-
-      {/* Mobile trigger + full-screen sheet */}
-      {/* <div className="md:hidden">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-10 w-10"
-          onClick={() => {
-            setMobileOpen(true);
-            requestAnimationFrame(() => mobileInputRef.current?.focus());
-          }}
-          aria-label={t("dashboard.search.open", "Search")}
-        >
-          <Search className="w-4 sm:w-5 h-4 sm:h-5" />
-        </Button> */}
-        {/* <div className="md:hidden">
-          <button
-            onClick={() => {
-              setMobileOpen(true);
-              requestAnimationFrame(() => mobileInputRef.current?.focus());
-            }}
-            aria-label={t("dashboard.search.open", "Search")}
-            className="h-10 w-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-
-        {mobileOpen && (
-          <div className="fixed inset-0 z-[100] bg-background flex flex-col animate-in fade-in slide-in-from-top-4 duration-200">
-            <div className="flex items-center gap-2 p-3 border-b border-border">
-              <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 flex-1">
-                <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                <input
-                  ref={mobileInputRef}
-                  type="text"
-                  role="combobox"
-                  aria-expanded={mobileOpen}
-                  aria-controls="global-search-listbox-mobile"
-                  aria-activedescendant={activeDescendant}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
-                  className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
-                />
-                {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
-              </div>
-              <button
-                onClick={closeSearch}
-                className="flex-shrink-0 p-2 rounded-full hover:bg-muted text-muted-foreground"
-                aria-label={t("dashboard.search.close", "Close search")}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div id="global-search-listbox-mobile" className="flex-1 overflow-y-auto" role="listbox">
-              <SearchResultsList
-                results={results}
-                flatResults={flatResults}
-                activeIndex={activeIndex}
-                onHoverIndex={setActiveIndex}
-                onSelect={handleSelect}
-                query={debouncedQuery}
-                isLoading={isLoading}
-                showHint={showHint}
-                showEmpty={showEmpty}
-              />
-            </div>
-          </div>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={openPalette}
+        aria-haspopup="dialog"
+        aria-expanded={live}
+        aria-keyshortcuts="Control+K Meta+K /"
+        aria-label={t("dashboard.search.open", "Search")}
+        className={cn(
+          "flex h-9 w-28 items-center gap-2 rounded-full bg-foreground/[0.05] px-3.5 text-left ring-1 ring-inset ring-foreground/[0.08] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-foreground/[0.07] active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-[background-color] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full touch-manipulation select-none",
+          className,
         )}
-      </div> */}
+      >
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+          <span className="md:hidden">{t("dashboard.search.mobileTrigger", "Search")}</span>
+          <span className="hidden md:inline">
+            {t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+          </span>
+        </span>
+        <span className="hidden shrink-0 items-center gap-1 lg:inline-flex" aria-hidden="true">
+          <Kbd>{IS_MAC ? "⌘" : "Ctrl"}</Kbd>
+          <Kbd>K</Kbd>
+        </span>
+      </button>
 
-      {/* Mobile trigger + full-screen sheet */}
-<div className="md:hidden">
-  <button
-    onClick={() => {
-      setMobileOpen(true);
-      requestAnimationFrame(() => mobileInputRef.current?.focus());
-    }}
-    aria-label={t("dashboard.search.open", "Search")}
-    className="flex items-center gap-2 bg-muted rounded-lg px-3 h-10 w-28 transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-  >
-    <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-    <span className="text-sm text-muted-foreground truncate">
-      {t("dashboard.search.mobileTrigger", "Search")}
-    </span>
-  </button>
-
-  {mobileOpen && (
-    <div className="fixed inset-0 z-[100] bg-background flex flex-col animate-in fade-in slide-in-from-top-4 duration-200">
-      <div className="flex items-center gap-2 p-3 border-b border-border">
-        <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 flex-1">
-          <Search className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-          <input
-            ref={mobileInputRef}
-            type="text"
-            role="combobox"
-            aria-expanded={mobileOpen}
-            aria-controls="global-search-listbox-mobile"
-            aria-activedescendant={activeDescendant}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
-            className="bg-transparent border-none outline-none text-sm flex-1 placeholder:text-muted-foreground"
-          />
-          {isLoading && <Loader2 className="w-4 h-4 text-muted-foreground animate-spin flex-shrink-0" />}
-        </div>
-        <button
-          onClick={closeSearch}
-          className="flex-shrink-0 p-2 rounded-full hover:bg-muted text-muted-foreground"
-          aria-label={t("dashboard.search.close", "Close search")}
-        >
-          <X className="w-5 h-5" />
-        </button>
-      </div>
-      <div id="global-search-listbox-mobile" className="flex-1 overflow-y-auto" role="listbox">
-        <SearchResultsList
-          results={results}
-          flatResults={flatResults}
-          activeIndex={activeIndex}
-          onHoverIndex={setActiveIndex}
-          onSelect={handleSelect}
-          query={debouncedQuery}
-          isLoading={isLoading}
-          showHint={showHint}
-          showEmpty={showEmpty}
+      {session && (
+        <SearchPalette
+          key={session.id}
+          closing={session.closing}
+          from={session.from}
+          onClose={closePalette}
+          onExited={finishClose}
         />
-      </div>
-    </div>
-  )}
-</div>
+      )}
+
+      {pullEnabled &&
+        createPortal(
+          <>
+            <div ref={pullScrimRef} className="gsp-pull-scrim" aria-hidden="true" />
+            <div ref={pillRef} className="gsp-pull-pill bg-popover text-muted-foreground" aria-hidden="true">
+              <span className="gsp-pull-pill__icon">
+                <Search className="h-5 w-5" />
+                <Search className="gsp-pull-pill__lit h-5 w-5 text-primary" />
+              </span>
+              <span className="gsp-pull-pill__label">
+                {t("dashboard.header.searchPlaceholder", "Search families, donors, events...")}
+              </span>
+              <span className="gsp-pull-pill__ring text-primary" />
+            </div>
+          </>,
+          document.body,
+        )}
     </>
   );
 };

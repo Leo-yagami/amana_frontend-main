@@ -21,7 +21,7 @@ const StoriesSection = () => {
         storyKey: "storiesSection.s1Story",
         categoryKey: "storiesSection.s1Category",
         image:
-          "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=400&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/misc/1531123897727-8f129e1688ce-VoaSptSsPluCWFGpGnIwmgEdorp82h.jpg",
       },
       {
         id: 2,
@@ -30,7 +30,7 @@ const StoriesSection = () => {
         storyKey: "storiesSection.s2Story",
         categoryKey: "storiesSection.s2Category",
         image:
-          "https://images.unsplash.com/photo-1609220136736-443140cffec6?w=400&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/stories/1609220136736-443140cffec6-LDlfSyJtL0TNduxg9hODlubLALCbxR.jpg",
       },
       {
         id: 3,
@@ -39,7 +39,7 @@ const StoriesSection = () => {
         storyKey: "storiesSection.s3Story",
         categoryKey: "storiesSection.s3Category",
         image:
-          "https://images.unsplash.com/photo-1516627145497-ae6968895b74?w=400&auto=format&fit=crop&q=80",
+          "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/stories/1516627145497-ae6968895b74-Rg8KLJoIWE7dqvwLGjCKiZoKg0zTtO.jpg",
       },
     ],
     []

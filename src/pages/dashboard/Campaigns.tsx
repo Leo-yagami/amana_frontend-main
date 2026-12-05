@@ -15,7 +15,7 @@ const campaigns = [
     donors: 328,
     startDate: "2024-11-01",
     endDate: "2025-02-01",
-    image: "https://images.unsplash.com/photo-1594398901394-4e34939a4fd0?w=400&auto=format&fit=crop&q=80",
+    image: "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1594398901394-4e34939a4fd0-5zWkkQBhRSdaKLJAbQtrjKKYWVM63n.jpg",
   },
   {
     id: "CAM002",
@@ -27,7 +27,7 @@ const campaigns = [
     donors: 245,
     startDate: "2024-10-15",
     endDate: "2025-03-15",
-    image: "https://images.unsplash.com/photo-1497486751825-1233686d5d80?w=400&auto=format&fit=crop&q=80",
+    image: "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1497486751825-1233686d5d80-eX9O9CjsQ83l8qD1DmgBMnnSzG9lvF.jpg",
   },
   {
     id: "CAM003",
@@ -39,7 +39,7 @@ const campaigns = [
     donors: 512,
     startDate: "2024-12-01",
     endDate: "2025-01-15",
-    image: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=400&auto=format&fit=crop&q=80",
+    image: "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/campaigns/1576091160550-2173dba999ef-YOyDVSvKbyJtjXkdVPpEjNHOZBJA96.jpg",
   },
   {
     id: "CAM004",
@@ -51,7 +51,7 @@ const campaigns = [
     donors: 890,
     startDate: "2024-09-01",
     endDate: "2024-12-01",
-    image: "https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=400&auto=format&fit=crop&q=80",
+    image: "https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/hero/1488521787991-ed7bbaae773c-blibOcPXSohL2szxIA7sxa994D9FM2.jpg",
   },
 ];
 

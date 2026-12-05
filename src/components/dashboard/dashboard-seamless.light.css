@@ -1,0 +1,173 @@
+/* ════════════════════════════════════════════════════════════════════════════
+   Dashboard shell v2: light theme.
+   Imported right after dashboard-seamless.css (DashboardSidebar2 does it).
+
+   Dark is not touched. Every override below is scoped to `:root:not(.dark)`, so it can only apply while
+   <html> lacks the `dark` class that the app's theme switch toggles (the class Tailwind's `dark:`
+   variants key off). With `dark` on <html>, the shell renders exactly as it did before.
+
+   Palette: "porcelain". The frame is a cool pale grey, the floating canvas is the white card sitting on
+   it, and the lantern is a raised white pebble (dark's is translucent glass). Ink is slate-900 at a few
+   strengths, so text keeps its hierarchy: idle 66% (about 5.4:1 on the frame), hover and active solid.
+   · shadows are layered (a hairline, a contact shadow, a long soft one) rather than one big blur
+   · rings and washes are alpha-of-ink, not grey, so they take on whatever they sit on
+   · tooltips stay dark: a dark flyout reads best on both frames
+   ════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Drawer account card ──────────────────────────────────────────────────── */
+/* Replaces the Tailwind utilities that were on the card (bg-white/[0.045], the inset ring, text-white,
+   text-white/50) and the `dark` class that forced it dark. The dark values here are those utilities,
+   value for value. */
+.dash2-drawer-card {
+  background: rgb(255 255 255 / 0.045);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+.dash2-drawer-name {
+  color: #fff;
+}
+.dash2-drawer-email {
+  color: rgb(255 255 255 / 0.5);
+}
+
+/* ── Tokens ───────────────────────────────────────────────────────────────── */
+
+:root:not(.dark) {
+  /* the frame: dark is #07080b */
+  --sh2-ink: #e9ecf1;
+  /* slate-900 channels, used as rgb(var(--sh2-fg) / alpha) */
+  --sh2-fg: 15 23 42;
+}
+
+/* ── Frame and canvas ─────────────────────────────────────────────────────── */
+
+:root:not(.dark) .dash2-frame {
+  color: rgb(var(--sh2-fg) / 0.88);
+}
+
+@media (min-width: 768px) {
+  :root:not(.dark) .dash2-frame {
+    background:
+      /* top sheen: light falling on the frame */
+      linear-gradient(180deg, rgb(255 255 255 / 0.6) 0%, transparent 28%),
+      /* the same cool indigo field behind the rail, softer */
+      radial-gradient(400px 520px at -60px 0px, rgb(99 102 241 / 0.1), transparent 70%),
+      /* mid-rail specular accent */
+      radial-gradient(280px 380px at 80px 60%, rgb(255 255 255 / 0.55), transparent 70%),
+      var(--sh2-ink);
+  }
+  :root:not(.dark) .dash2-screen {
+    border-color: rgb(var(--sh2-fg) / 0.07);
+    box-shadow:
+      0 0 0 1px rgb(var(--sh2-fg) / 0.03),
+      0 1px 2px rgb(var(--sh2-fg) / 0.05),
+      0 24px 48px -24px rgb(var(--sh2-fg) / 0.28);
+  }
+}
+
+/* ── Rail and drawer ──────────────────────────────────────────────────────── */
+
+:root:not(.dark) .dash2-rail {
+  color: rgb(var(--sh2-fg) / 0.7);
+}
+@media (max-width: 767px) {
+  :root:not(.dark) .dash2-rail {
+    /* a touch darker than white, so the white pebble still stands out on it */
+    background: rgb(241 243 247 / 0.94);
+    border-right-color: rgb(var(--sh2-fg) / 0.1);
+  }
+}
+:root:not(.dark) .dash2-touchlight {
+  background: radial-gradient(50% 50% at 50% 50%, rgb(255 255 255 / 0.85), transparent 70%);
+}
+
+:root:not(.dark) .dash2-brand,
+:root:not(.dark) .dash2-wordmark {
+  color: #0b1220;
+}
+/* emerald-600: the dark mark's emerald-400 is too pale on a light frame */
+:root:not(.dark) .dash2-mark {
+  --mark-ink: #059669;
+}
+
+/* ── Rows ─────────────────────────────────────────────────────────────────── */
+
+:root:not(.dark) .dash2-link {
+  color: rgb(var(--sh2-fg) / 0.66);
+}
+:root:not(.dark) .dash2-link[aria-current="page"] {
+  color: #0b1220;
+}
+:root:not(.dark) .dash2-link--danger {
+  color: rgb(185 28 28 / 0.88);
+}
+
+/* footer links' static pebble (Settings): the same raised white as the lantern, minus its drop shadow,
+   which the row's overflow:hidden would clip anyway */
+:root:not(.dark) .dash2-link--pebble::before {
+  background-image: linear-gradient(180deg, #fff, rgb(255 255 255 / 0.8));
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 0 0 1px rgb(var(--sh2-fg) / 0.07),
+    0 1px 2px rgb(var(--sh2-fg) / 0.06);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not(.dark) .dash2-link:hover {
+    color: #0b1220;
+    background-color: rgb(var(--sh2-fg) / 0.06);
+  }
+  /* the lantern / pebble already lights the current row */
+  :root:not(.dark) .dash2-link[aria-current="page"]:hover {
+    background-color: transparent;
+  }
+  :root:not(.dark) .dash2-link--danger:hover {
+    color: rgb(153 27 27);
+    background-color: rgb(220 38 38 / 0.09);
+  }
+}
+
+:root:not(.dark) .dash2-focus:focus-visible {
+  outline-color: rgb(var(--sh2-fg) / 0.85);
+}
+
+:root:not(.dark) .dash2-hair {
+  background: linear-gradient(90deg, transparent, rgb(var(--sh2-fg) / 0.12), transparent);
+}
+
+/* ── The lantern: a raised white pebble ───────────────────────────────────── */
+
+:root:not(.dark) .dash2-lantern__ember {
+  /* the primary glow, quieter: on a light frame it reads as a halo, not a light source */
+  opacity: 0.16;
+}
+:root:not(.dark) .dash2-lantern__pebble {
+  background: linear-gradient(180deg, #fff, rgb(255 255 255 / 0.8));
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 0 0 1px rgb(var(--sh2-fg) / 0.07),
+    0 1px 2px rgb(var(--sh2-fg) / 0.06),
+    0 8px 18px -10px rgb(var(--sh2-fg) / 0.35);
+}
+
+/* ── Header and drawer buttons ────────────────────────────────────────────── */
+/* The black menu pebble belongs to dark. In light it becomes a soft ink wash, like the dock beside it. */
+
+:root:not(.dark) .dash2-pebble,
+:root:not(.dark) .dash2-pebble--ghost {
+  background: rgb(var(--sh2-fg) / 0.06);
+  color: rgb(var(--sh2-fg) / 0.85);
+  box-shadow: inset 0 0 0 1px rgb(var(--sh2-fg) / 0.08);
+}
+
+/* ── Drawer account card ──────────────────────────────────────────────────── */
+
+:root:not(.dark) .dash2-drawer-card {
+  background: rgb(var(--sh2-fg) / 0.035);
+  box-shadow: inset 0 0 0 1px rgb(var(--sh2-fg) / 0.08);
+}
+:root:not(.dark) .dash2-drawer-name {
+  color: #0b1220;
+}
+:root:not(.dark) .dash2-drawer-email {
+  color: rgb(var(--sh2-fg) / 0.58);
+}

@@ -45,6 +45,13 @@ import { Family, FamilyFilters } from "@/types/api";
 import { exportFamiliesToExcel } from "@/utils/familyExport";
 import { FamilyMoreFiltersContent } from "./components/FamilyMoreFiltersContent";
 import { countActiveExtendedFilters } from "@/utils/familyFilters";
+import { useHybridPaginationState } from "@/hooks/useHybridPagination";
+import { StreamPageWaymarker } from "@/components/dashboard/pagination/StreamPageWaymarker";
+import { KineticDialBead } from "@/components/dashboard/pagination/KineticDialBead";
+// import { HoldToLoadSentinel } from "@/components/dashboard/pagination/HoldToLoadSentinel";
+import { StreamSentinel } from "@/components/dashboard/pagination/StreamSentinel1";
+// import { useStreamPagination, buildStreamList } from "@/hooks/useStreamPagination";
+import { useStreamPagination, buildStreamList, useStableTotal } from "@/hooks/useStreamPagination";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -920,7 +927,7 @@ const FamilyRecord = React.memo(function FamilyRecord({
         style={{ clipPath: "inset(0 round 1rem)" }}
         className={cn(
           "family-row group relative flex flex-col gap-3 rounded-2xl border p-3.5 text-sm z-10 [clip-path:inset(0)]",
-          "bg-background/40 backdrop-blur-xl backdrop-saturate-150 border-white/10 dark:border-white/5 shadow-[0_8px_32px_0_rgba(0,0,0,0.05)] transition-all duration-300",
+          "bg-background/40 backdrop-blur-xl backdrop-saturate-150 border-white/10 dark:border-white/5 shadow-[0_8px_32px_0_rgba(0,0,0,0.05)] transition-[background-color,border-color,box-shadow] duration-200 ease-out",
           "active:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           // pan-y keeps the list scrollable while long-press is armed; callout off
           // stops iOS from opening its own text menu on hold.
@@ -1153,7 +1160,7 @@ const Families2 = () => {
   /* ── Filters state ────────────────────────────────────────────────────── */
   const [filters, setFilters] = useState<FamilyFilters>({
     page: 1,
-    limit: 50,
+    limit: 20,
     search: "",
     region: undefined,
     urgencyLevel: undefined,
@@ -1192,12 +1199,38 @@ const Families2 = () => {
   const contextDockRef = useRef<HTMLDivElement>(null);
   const contextPillRef = useRef<HTMLDivElement>(null);
 
-  const showBulkDock = selectedIds.size > 0 && !contextMenuFamily;
+  /* ── Verification dialog & batch state ────────────────────────────────── */
+  const [verifyDialogFamily, setVerifyDialogFamily] = useState<Family | null>(null);
+  const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
+  const [batchWizardFamilies, setBatchWizardFamilies] = useState<Family[]>([]);
+  const [batchWizardOpen, setBatchWizardOpen] = useState(false);
+  const { revertToPending, batchRevertToPending } = useFamilyStatusMutations();
+
+  /* ── Mark as Pending confirmation dialog state ── */
+  const [pendingConfirmTarget, setPendingConfirmTarget] = useState<Family[] | null>(null);
+  const [isRevertingPending, setIsRevertingPending] = useState(false);
+
+  const hasBlockingModalOpen =
+    verifyDialogOpen ||
+    batchWizardOpen ||
+    Boolean(pendingConfirmTarget && pendingConfirmTarget.length > 0) ||
+    showFilterSheet ||
+    showQuickAddModal ||
+    showImportModal;
+
+  const showBulkDock = selectedIds.size > 0 && !contextMenuFamily && !hasBlockingModalOpen;
   // Desktop keeps the floating context pill; touch gets a sheet instead.
   const showContextDock = Boolean(contextMenuFamily) && hasHover;
   const showContextSheet = Boolean(contextMenuFamily) && !hasHover;
   const [isBulkDockMounted, setIsBulkDockMounted] = useState(false);
   const [isContextDockMounted, setIsContextDockMounted] = useState(false);
+  const showBulkDockRef = useRef(showBulkDock);
+  showBulkDockRef.current = showBulkDock;
+
+  const clearBulkSelection = useCallback(() => {
+    setSelectedIds(new Set());
+    setSelectionMode(false);
+  }, []);
 
   const lastContextFamilyRef = useRef<Family | null>(null);
   if (contextMenuFamily) {
@@ -1239,9 +1272,74 @@ const Families2 = () => {
     };
   }, []);
 
-  const handleTableScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    setIsScrolled(e.currentTarget.scrollTop > 5);
-  };
+  // Mobile bulk dock: tapping outside the dock (without scrolling or tapping a selectable card) dismisses it.
+  useEffect(() => {
+    if (!isCardView || !showBulkDock) return;
+
+    let pointerDownInfo: { id: number; x: number; y: number; outside: boolean } | null = null;
+
+    const isProtectedTarget = (target: Element | null) => {
+      if (!target) return false;
+      if (bulkDockRef.current?.contains(target)) return true;
+      if (target.closest("[data-bulk-select-control]")) return true;
+      if (selectionMode && target.closest(".family-row")) return true;
+      if (
+        target.closest(
+          "[role='dialog'], [role='alertdialog'], [role='menu'], [data-radix-popper-content-wrapper]"
+        )
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const target = e.target as Element | null;
+      pointerDownInfo = {
+        id: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        outside: !isProtectedTarget(target),
+      };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!pointerDownInfo || e.pointerId !== pointerDownInfo.id) return;
+      if (Math.hypot(e.clientX - pointerDownInfo.x, e.clientY - pointerDownInfo.y) >= 10) {
+        pointerDownInfo = null;
+      }
+    };
+
+    const onPointerCancel = (e: PointerEvent) => {
+      if (pointerDownInfo && e.pointerId === pointerDownInfo.id) {
+        pointerDownInfo = null;
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!pointerDownInfo || e.pointerId !== pointerDownInfo.id) return;
+      const info = pointerDownInfo;
+      pointerDownInfo = null;
+      if (!info.outside) return;
+      if (Math.hypot(e.clientX - info.x, e.clientY - info.y) >= 10) return;
+      const upTarget = e.target as Element | null;
+      if (isProtectedTarget(upTarget)) return;
+      clearBulkSelection();
+    };
+
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointermove", onPointerMove, { passive: true, capture: true });
+    window.addEventListener("pointercancel", onPointerCancel, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointercancel", onPointerCancel, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+    };
+  }, [isCardView, showBulkDock, selectionMode, clearBulkSelection]);
 
   /* Hover pill — pointer-only. On touch it is never wired up at all. */
   const handleDockItemHover = (
@@ -1282,16 +1380,6 @@ const Families2 = () => {
     });
   };
 
-  /* ── Verification dialog & batch state ────────────────────────────────── */
-  const [verifyDialogFamily, setVerifyDialogFamily] = useState<Family | null>(null);
-  const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
-  const [batchWizardOpen, setBatchWizardOpen] = useState(false);
-  const { revertToPending, batchRevertToPending } = useFamilyStatusMutations();
-
-  /* ── Mark as Pending confirmation dialog state ── */
-  const [pendingConfirmTarget, setPendingConfirmTarget] = useState<Family[] | null>(null);
-  const [isRevertingPending, setIsRevertingPending] = useState(false);
-
   const handleConfirmPending = useCallback(async () => {
     if (!pendingConfirmTarget || pendingConfirmTarget.length === 0) return;
     setIsRevertingPending(true);
@@ -1300,19 +1388,19 @@ const Families2 = () => {
         await revertToPending(pendingConfirmTarget[0]);
       } else {
         await batchRevertToPending(pendingConfirmTarget);
-        setSelectedIds(new Set());
-        setSelectionMode(false);
       }
+      clearBulkSelection();
       setPendingConfirmTarget(null);
     } catch (err) {
       console.error("Failed to mark family as pending:", err);
     } finally {
       setIsRevertingPending(false);
     }
-  }, [pendingConfirmTarget, revertToPending, batchRevertToPending]);
+  }, [pendingConfirmTarget, revertToPending, batchRevertToPending, clearBulkSelection]);
 
   /* ── Data fetching (unchanged) ────────────────────────────────────────── */
-  const { data: familiesData, isLoading } = useQuery({
+  // const { data: familiesData, isLoading, isFetching } = useQuery({
+  const { data: familiesData, isLoading, isFetching, isPlaceholderData, isError: isPageError, refetch: refetchPage } = useQuery({
     queryKey: ["families", filters],
     queryFn: async () => {
       const response = await familyApi.getAll(filters);
@@ -1330,26 +1418,160 @@ const Families2 = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  // Stable identity: `?? []` would mint a new array each render, invalidating
-  // every downstream memo (sortedFamilies, stats, actionsByFamily).
-  const families = useMemo(() => familiesData?.data || [], [familiesData]);
-  const totalCount = familiesData?.pagination?.total || 0;
+  // const totalCount = familiesData?.pagination?.total || 0;
+    // Everything except `page`: a change here means a genuinely different list
+  const queryScopeKey = useMemo(() => {
+    const { page: _page, ...rest } = filters;
+    return JSON.stringify(rest);
+  }, [filters]);
 
-  const sortedFamilies = useMemo(() => {
-    if (!families || families.length === 0) return [];
-    return [...families].sort((a: Family, b: Family) => {
-      const dateA = new Date(a.createdAt || 0).getTime();
-      const dateB = new Date(b.createdAt || 0).getTime();
-      const nameA = (a.familyName || "").toLowerCase();
-      const nameB = (b.familyName || "").toLowerCase();
+  // Keep the last known total while a page is in flight (the live value reads 0 between pages)
+  const totalCount = useStableTotal(familiesData?.pagination?.total, queryScopeKey);
+  const limit = filters.limit || 20;
 
-      if (sortOrder === "desc") {
-        return dateB - dateA || nameB.localeCompare(nameA);
-      } else {
-        return dateA - dateB || nameA.localeCompare(nameB);
-      }
-    });
-  }, [families, sortOrder]);
+  /* ── Hybrid Pagination Engine (Stream ⇄ Paged) ────────────────────────── */
+  const {
+    mode: paginationMode,
+    setMode: setPaginationMode,
+    activePage,
+    setActivePage,
+    totalPages,
+    jumpToPage,
+  } = useHybridPaginationState({
+    totalCount,
+    // limit: filters.limit || 20,
+    limit,
+    syncUrl: true,
+    onPageChange: (newPage) => {
+      setFilters((prev) => ({ ...prev, page: newPage }));
+    },
+  });
+
+  // const [streamPages, setStreamPages] = useState<Record<number, Family[]>>({});
+  // const [isLoadingMore, setIsLoadingMore] = useState(false);
+  // const bottomSentinelRef = useRef<HTMLDivElement>(null);
+
+  // // Accumulate pages when in continuous stream mode
+  // useEffect(() => {
+  //   if (familiesData?.data && paginationMode === "stream") {
+  //     setStreamPages((prev) => ({
+  //       ...prev,
+  //       [filters.page || 1]: familiesData.data,
+  //     }));
+  //     setIsLoadingMore(false);
+  //   }
+  // }, [familiesData?.data, filters.page, paginationMode]);
+
+  // // Reset stream accumulated pages when query filters change
+  // const filterKey = `${filters.search}-${filters.urgencyLevel}-${filters.registrationStatus}-${filters.region}`;
+  // useEffect(() => {
+  //   setStreamPages({});
+  //   setIsLoadingMore(false);
+  // }, [filterKey]);
+
+  // const handleLoadMore = useCallback(() => {
+  //   if (isLoadingMore || isFetching || activePage >= totalPages) return;
+  //   setIsLoadingMore(true);
+  //   jumpToPage(activePage + 1);
+  // }, [isLoadingMore, isFetching, activePage, totalPages, jumpToPage]);
+
+  // const handleTableScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+  //   setIsScrolled(e.currentTarget.scrollTop > 5);
+  // }, []);
+
+  // // In Paged mode: show current page only; In Stream mode: show accumulated pages in order
+  // const families = useMemo(() => {
+  //   if (paginationMode === "paged") {
+  //     return familiesData?.data || [];
+  //   }
+  //   const pageKeys = Object.keys(streamPages)
+  //     .map(Number)
+  //     .sort((a, b) => a - b);
+  //   if (pageKeys.length === 0) {
+  //     return familiesData?.data || [];
+  //   }
+  //   return pageKeys.flatMap((p) => streamPages[p] || []);
+  // }, [paginationMode, familiesData?.data, streamPages]);
+
+    // Everything except `page`: a change here means a genuinely different list
+  // const queryScopeKey = useMemo(() => {
+  //   const { page: _page, ...rest } = filters;
+  //   return JSON.stringify(rest);
+  // }, [filters]);
+
+  const stream = useStreamPagination<Family>({
+    mode: paginationMode,
+    activePage,
+    setActivePage,
+    totalPages,
+    jumpToPage,
+    fetchPage: filters.page || 1,
+    pageRows: familiesData?.data,
+    isFetching,
+    scopeKey: queryScopeKey,
+    setFetchPage: (p) => setFilters((prev) => ({ ...prev, page: p })),
+    loadPage: async (p) => {
+      const res = await queryClient.fetchQuery({
+        queryKey: ["families", { ...filters, page: p }],
+        queryFn: async () => (await familyApi.getAll({ ...filters, page: p }))?.data[0],
+        staleTime: 5 * 60 * 1000,
+      });
+      return res?.data || [];
+    },
+    getScroller: () => tableBodyRef.current,
+    reducedMotion,
+    isError: isPageError,
+    retry: () => refetchPage(),
+    onLoadError: () =>
+      toast({ title: "Error", description: "Could not load that page", variant: "destructive" }),
+  });
+
+  const handleTableScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      setIsScrolled(e.currentTarget.scrollTop > 5);
+      stream.trackScroll();
+    },
+    [stream.trackScroll]
+  );
+
+  // Raw rows (exports, selection, stats): de-duped, in load order
+  const families = useMemo(() => buildStreamList(stream.batches).items, [stream.batches]);
+
+  const isInitialLoading = (isLoading || !familiesData) && families.length === 0;
+
+  // const sortedFamilies = useMemo(() => {
+  //   if (!families || families.length === 0) return [];
+  //   return [...families].sort((a: Family, b: Family) => {
+  //     const dateA = new Date(a.createdAt || 0).getTime();
+  //     const dateB = new Date(b.createdAt || 0).getTime();
+  //     const nameA = (a.familyName || "").toLowerCase();
+  //     const nameB = (b.familyName || "").toLowerCase();
+
+  //     if (sortOrder === "desc") {
+  //       return dateB - dateA || nameB.localeCompare(nameA);
+  //     } else {
+  //       return dateA - dateB || nameA.localeCompare(nameB);
+  //     }
+  //   });
+  // }, [families, sortOrder]);
+
+    // Sort WITHIN each page, never across pages: rows can't cross page boundaries, and
+  // waymarkers land on real page starts instead of `idx % limit`.
+  const { items: sortedFamilies, pageStartAt } = useMemo(() => {
+    const dir = sortOrder === "desc" ? -1 : 1;
+    const time = (v: any) => {
+      const t = new Date(v || 0).getTime();
+      return Number.isFinite(t) ? t : 0; // NaN would make the comparator inconsistent
+    };
+    return buildStreamList(stream.batches, (rows: Family[]) =>
+      [...rows].sort(
+        (a, b) =>
+          (time(a.createdAt) - time(b.createdAt) ||
+            (a.familyName || "").toLowerCase().localeCompare((b.familyName || "").toLowerCase()) ||
+            String(a._id).localeCompare(String(b._id))) * dir
+      )
+    );
+  }, [stream.batches, sortOrder]);
 
   const calculatedLocalStats = useMemo(() => calculateClassificationStats(families), [families]);
 
@@ -1389,38 +1611,95 @@ const Families2 = () => {
     return calculatedLocalStats.memberCounts;
   }, [overview, calculatedLocalStats]);
 
-  const selectedBatchFamilies = useMemo(
-    () => families.filter((f: Family) => selectedIds.has(f._id)),
-    [families, selectedIds]
-  );
   /* ── Row / card entrance stagger ──────────────────────────────────────── */
+    // Only rows that haven't revealed yet animate. Stream mode ignores the page, so scrolling
+  // between loaded pages never replays the entrance.
+  const revealScope = [
+    paginationMode === "paged" ? filters.page || 1 : "stream",
+    queryScopeKey,
+    sortOrder,
+    isCardView,
+  ].join("|");
+
   useLayoutEffect(() => {
-    if (reducedMotion) return;
-    if (!isLoading && families.length > 0 && tableBodyRef.current) {
-      const rows = tableBodyRef.current.querySelectorAll(".family-row");
-      // Cap the animated set on touch: long staggers on a phone list feel laggy
-      // and every extra concurrent tween costs frames on low-end hardware.
-      const animated = isCardView ? Array.from(rows).slice(0, 8) : rows;
+    // if (reducedMotion) return;
+    // if (!isLoading && families.length > 0 && tableBodyRef.current) {
+    //   const rows = tableBodyRef.current.querySelectorAll(".family-row");
+    //   let targetRows = Array.from(rows) as HTMLElement[];
+    //   if (paginationMode === "stream" && activePage > 1) {
+    //     const startIndex = (activePage - 1) * (filters.limit || 20);
+    //     targetRows = targetRows.slice(startIndex);
+    //   }
+    //   if (targetRows.length === 0) return;
+    if (isLoading || !tableBodyRef.current) return;
+
+    if (sortedFamilies.length > 0) {
+      if (isCardView && isPlaceholderData) return; // skip mobile card reveal on stale placeholder data
+      const rows = Array.from(tableBodyRef.current.querySelectorAll<HTMLElement>(".family-row"));
+      const { fresh, delay } = stream.claimFresh(rows, sortedFamilies, revealScope);
+      if (fresh.length === 0) return;
+
+      if (isCardView) {
+        if (reducedMotion) {
+          gsap.fromTo(
+            fresh,
+            { opacity: 0 },
+            {
+              opacity: 1,
+              duration: 0.16,
+              ease: "power2.out",
+              delay,
+              overwrite: "auto",
+              clearProps: "opacity",
+            }
+          );
+          return;
+        }
+
+        const perCardStagger = Math.min(0.035, 0.21 / Math.max(fresh.length - 1, 1));
+        gsap.fromTo(
+          fresh,
+          { opacity: 0, y: 8, scale: 0.985 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.24,
+            stagger: { each: perCardStagger, from: "start", grid: "auto" },
+            ease: "power3.out",
+            force3D: true,
+            overwrite: "auto",
+            delay,
+            clearProps: "opacity,transform",
+          }
+        );
+        return;
+      }
+
+      if (reducedMotion) return;
       gsap.fromTo(
-        animated,
-        { opacity: 0, y: isCardView ? 8 : 12 },
+        fresh,
+        { opacity: 0, y: 12 },
         {
           opacity: 1,
           y: 0,
-          duration: isCardView ? 0.28 : 0.35,
-          stagger: isCardView ? 0.03 : 0.04,
+          duration: 0.35,
+          stagger: 0.04,
           ease: "power2.out",
           overwrite: "auto",
-          clearProps: "transform",
+          delay,
+          clearProps: "opacity,transform",
         }
       );
-    } else if (!isLoading && families.length === 0 && emptyStateRef.current) {
+    // } else if (!isLoading && families.length === 0 && emptyStateRef.current) {
+    } else if (!reducedMotion && emptyStateRef.current) {
       const icon = emptyStateRef.current.querySelector(".empty-icon");
       const text = emptyStateRef.current.querySelectorAll("p");
       gsap.fromTo(icon, { scale: 0.8, opacity: 0, y: 10 }, { scale: 1, opacity: 1, y: 0, duration: 0.5, ease: "back.out(1.5)", overwrite: "auto" });
       gsap.fromTo(text, { opacity: 0, y: 5 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.1, delay: 0.1, ease: "power2.out", overwrite: "auto" });
     }
-  }, [families, isLoading, isCardView, reducedMotion]);
+  // }, [families, isLoading, isCardView, reducedMotion]);
+    }, [sortedFamilies, isLoading, isPlaceholderData, isCardView, reducedMotion, revealScope]);
 
   /* ── Impact ribbon stagger entrance & reverse exit ────────────────────── */
   useLayoutEffect(() => {
@@ -1498,19 +1777,27 @@ const Families2 = () => {
     : { opacity: 0, y: 20, scale: 0.95, xPercent: -50 }), [isCardView]);
 
   useLayoutEffect(() => {
+    const el = bulkDockRef.current;
     if (showBulkDock) {
+      if (el) gsap.killTweensOf(el);
       setIsBulkDockMounted(true);
-    } else if (bulkDockRef.current) {
+    } else if (el) {
       if (reducedMotion) {
         setIsBulkDockMounted(false);
         return;
       }
-      gsap.to(bulkDockRef.current, {
+      gsap.killTweensOf(el);
+      gsap.to(el, {
         ...dockExitTo,
-        duration: 0.25,
-        ease: "power2.in",
+        duration: 0.16,
+        ease: "power3.out",
+        force3D: true,
         overwrite: "auto",
-        onComplete: () => setIsBulkDockMounted(false),
+        onComplete: () => {
+          if (!showBulkDockRef.current) {
+            setIsBulkDockMounted(false);
+          }
+        },
       });
     } else {
       setIsBulkDockMounted(false);
@@ -1526,7 +1813,13 @@ const Families2 = () => {
       gsap.fromTo(
         bulkDockRef.current,
         dockEnterFrom,
-        { ...dockEnterTo, duration: 0.35, ease: "back.out(1.4)", overwrite: "auto" }
+        {
+          ...dockEnterTo,
+          duration: 0.24,
+          ease: "power3.out",
+          force3D: true,
+          overwrite: "auto",
+        }
       );
     }
   }, [isBulkDockMounted, showBulkDock, reducedMotion, dockEnterFrom, dockEnterTo]);
@@ -1581,11 +1874,15 @@ const Families2 = () => {
   /* Urgency changes also update the URL (?urgency=), keeping the deep link honest. */
   const handleUrgencyChange = (value: string) => {
     handleFilterChange("urgencyLevel", value);
-    if (value === "all") {
-      setSearchParams({}, { replace: true });
-    } else {
-      setSearchParams({ urgency: value }, { replace: true });
-    }
+    // if (value === "all") {
+    //   setSearchParams({}, { replace: true });
+    // } else {
+    //   setSearchParams({ urgency: value }, { replace: true });
+    // }
+        const next = new URLSearchParams(searchParams);
+    if (value === "all") next.delete("urgency");
+    else next.set("urgency", value);
+    setSearchParams(next, { replace: true });
   };
 
   const toggleSelectAll = () => {
@@ -1622,6 +1919,7 @@ const Families2 = () => {
     if (selectedIds.size === 1) {
       const fam = families.find((f: Family) => selectedIds.has(f._id));
       if (fam) {
+        clearBulkSelection();
         if (isFamilyIncomplete(fam)) {
           toast({
             title: "Cannot verify incomplete family",
@@ -1644,9 +1942,11 @@ const Families2 = () => {
         });
         return;
       }
+      setBatchWizardFamilies(selectedFamilies);
       setBatchWizardOpen(true);
+      clearBulkSelection();
     }
-  }, [selectedIds, families, toast, navigate, handleVerify]);
+  }, [selectedIds, families, toast, navigate, handleVerify, clearBulkSelection]);
 
   const handleBulkStatusUpdate = async (status: string) => {
     if (selectedIds.size === 0) return;
@@ -1703,6 +2003,7 @@ const Families2 = () => {
 
       if (selectedIds.size > 0) {
         exportData = families.filter((f: Family) => selectedIds.has(f._id));
+        clearBulkSelection();
       } else {
         // Complete backup: fetch all matching records without pagination limit (up to 10,000)
         try {
@@ -1762,7 +2063,10 @@ const Families2 = () => {
       urgencyLevel: undefined,
       registrationStatus: undefined,
     });
-    setSearchParams({}, { replace: true });
+    // setSearchParams({}, { replace: true });
+        const next = new URLSearchParams(searchParams);
+    next.delete("urgency");
+    setSearchParams(next, { replace: true });
   };
 
   /* One action list, three surfaces. */
@@ -1868,8 +2172,9 @@ const Families2 = () => {
           {/* Primary action stays visible at every width; the rest collapse. */}
           <div className="flex items-center gap-2 shrink-0">
             <Button
+              variant="plain"
               onClick={() => navigate("/dashboard/families/new")}
-              className="h-11 lg:h-9 px-3.5 lg:px-4 rounded-xl lg:rounded-lg bg-primary text-primary-foreground hover:opacity-90 active:opacity-80 text-xs font-medium shadow-sm"
+              className="form-btn-primary h-11 lg:h-9 px-3.5 lg:px-4 rounded-xl lg:rounded-lg text-xs font-semibold"
             >
               <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5 lg:mr-1.5" />
               <span className="hidden sm:inline">New Family</span>
@@ -1878,29 +2183,49 @@ const Families2 = () => {
 
             {/* Desktop: full button row. */}
             <div className="hidden xl:flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={toggleInsights} className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground">
-                {showInsights ? <ChevronUp className="w-4 h-4 mr-1.5" /> : <ChevronDown className="w-4 h-4 mr-1.5" />}
+              <Button
+                variant="plain"
+                size="sm"
+                onClick={toggleInsights}
+                className="form-btn-ghost h-9 px-3 rounded-lg text-xs font-medium"
+              >
+                <ChevronDown
+                  className={cn(
+                    "w-4 h-4 mr-1.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                    showInsights && "rotate-180"
+                  )}
+                />
                 {showInsights ? "Hide Metrics" : "Show Metrics"}
               </Button>
               <Button
-                variant="outline"
+                variant="plain"
                 size="sm"
                 onClick={handleExportExcel}
                 disabled={isExporting}
-                className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium"
+                className="form-btn-cancel h-9 px-3 rounded-lg text-xs font-medium"
               >
                 {isExporting ? (
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-muted-foreground" />
+                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-current opacity-75" />
                 ) : (
-                  <Download className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+                  <Download className="w-3.5 h-3.5 mr-1.5 text-current opacity-75" />
                 )}
                 {isExporting ? "Exporting..." : "Export"}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowImportModal(true)} className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium">
-                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
+              <Button
+                variant="plain"
+                size="sm"
+                onClick={() => setShowImportModal(true)}
+                className="form-btn-cancel h-9 px-3 rounded-lg text-xs font-medium"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-current opacity-75" />
                 Import
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowQuickAddModal(true)} className="h-9 px-3 rounded-lg border-primary/30 hover:bg-primary/10 text-primary text-xs font-medium">
+              <Button
+                variant="plain"
+                size="sm"
+                onClick={() => setShowQuickAddModal(true)}
+                className="form-btn-secondary h-9 px-3 rounded-lg text-xs font-medium"
+              >
                 <Zap className="w-3.5 h-3.5 mr-1.5" />
                 Quick Add
               </Button>
@@ -1910,11 +2235,12 @@ const Families2 = () => {
             <DropdownMenu>
               <DropdownMenuTrigger asChild className="xl:hidden">
                 <Button
-                  variant="outline"
+                  variant="plain"
                   aria-label="More actions"
-                  className="h-11 w-11 p-0 rounded-xl border-border hover:bg-muted/50 active:bg-muted"
+                  data-bulk-select-control="true"
+                  className="form-btn-cancel h-11 w-11 p-0 rounded-xl"
                 >
-                  <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
+                  <MoreHorizontal className="w-4 h-4 text-current" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 rounded-xl shadow-xl border-border/40 p-1">
@@ -2045,27 +2371,30 @@ const Families2 = () => {
 
         {/* ── TOOLBAR ── */}
         <div className="flex items-center gap-2 lg:gap-3 pt-1 pb-2 border-b border-border/40">
-          <div className="relative group flex-1 lg:max-w-xs">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors pointer-events-none" />
+          <div className="relative group flex-1 min-w-0 lg:max-w-xs">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors duration-150 pointer-events-none" />
             <Input
-              placeholder="Filter by name, code..."
+              placeholder={isCardView ? "Search families..." : "Filter by name, code..."}
               value={filters.search}
               onChange={handleSearch}
               inputMode="search"
               aria-label="Filter families by name or code"
-              className="pl-9 h-11 lg:h-9 bg-muted/30 lg:bg-transparent border-transparent hover:bg-muted/40 focus:bg-background focus:border-primary/30 focus:ring-4 focus:ring-primary/10 shadow-none rounded-xl lg:rounded-lg text-sm transition-all"
+              className="pl-9 pr-3 h-11 lg:h-9 bg-muted/30 lg:bg-transparent border-transparent hover:bg-muted/40 focus:bg-background focus:border-primary/30 focus:ring-4 focus:ring-primary/10 shadow-none rounded-xl lg:rounded-lg text-sm text-ellipsis transition-[background-color,border-color,box-shadow] duration-150 ease-out"
             />
           </div>
 
           {/* Below lg: one Filters trigger opening a sheet. */}
           <Button
-            variant="outline"
+            variant="plain"
             onClick={() => setShowFilterSheet(true)}
             aria-label={activeFilterCount > 0 ? `Filters, ${activeFilterCount} active` : "Filters"}
-            className="lg:hidden relative h-11 shrink-0 gap-2 rounded-xl border-border px-3.5 text-xs font-medium active:bg-muted"
+            className={cn(
+              "lg:hidden relative h-11 shrink-0 gap-2 rounded-xl px-3.5 text-xs font-medium",
+              activeFilterCount > 0 ? "form-btn-secondary" : "form-btn-cancel"
+            )}
           >
-            <SlidersHorizontal className="w-4 h-4 text-muted-foreground" />
-            Filters
+            <SlidersHorizontal className="w-4 h-4 text-current opacity-80" />
+            <span>Filters</span>
             {activeFilterCount > 0 && (
               <span className="ml-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-bold tabular-nums text-primary-foreground">
                 {activeFilterCount}
@@ -2075,13 +2404,14 @@ const Families2 = () => {
 
           {/* Below lg: selection-mode toggle keeps bulk-select reachable. */}
           <Button
-            variant={selectionMode ? "default" : "outline"}
+            variant="plain"
+            data-bulk-select-control="true"
             onClick={() => { setSelectionMode((v) => !v); if (selectionMode) setSelectedIds(new Set()); }}
             aria-pressed={selectionMode}
             aria-label={selectionMode ? "Exit selection mode" : "Select families"}
             className={cn(
-              "lg:hidden h-11 w-11 shrink-0 p-0 rounded-xl active:bg-muted",
-              !selectionMode && "border-border"
+              "lg:hidden h-11 w-11 shrink-0 p-0 rounded-xl",
+              selectionMode ? "form-btn-primary" : "form-btn-cancel"
             )}
           >
             <ListChecks className="w-4 h-4" />
@@ -2308,14 +2638,22 @@ const Families2 = () => {
 //           </div>
 <div className="relative flex-1 min-h-0 flex flex-col">
   {/* Scrolling cards container with sticky header inside */}
+
   <div
+      ref={tableBodyRef}
     data-lenis-prevent
-    onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 10)}
-    className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-t-2xl flex flex-col gap-3 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    onScroll={(e) => {
+      setIsScrolled(e.currentTarget.scrollTop > 10);
+      // checkScrollNearBottom(e.currentTarget);
+      stream.trackScroll();
+    }}
+    // className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-t-2xl flex flex-col gap-3 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    className="relative [overflow-anchor:none] scroll-pt-14 flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-t-2xl flex flex-col gap-3 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
   >
     {/* Select-all strip — sticky header */}
     {selectionMode && (
       <div
+        data-bulk-select-control="true"
         style={{ clipPath: "inset(0 round 1rem)" }}
         className={cn(
           "sticky top-0 z-30 flex items-center justify-between gap-3 transition-all duration-300 px-3.5 py-2 mb-1",
@@ -2335,13 +2673,18 @@ const Families2 = () => {
           <span className="text-muted-foreground tabular-nums font-semibold">({sortedFamilies.length})</span>
         </label>
         <Button
-          variant="ghost"
+          variant="plain"
           onClick={() => setSortOrder((p) => (p === "asc" ? "desc" : "asc"))}
-          className="h-10 gap-1.5 rounded-xl px-3 text-xs font-medium text-muted-foreground hover:text-foreground active:bg-muted"
+          className="form-btn-ghost h-10 gap-1.5 rounded-xl px-3 text-xs font-medium"
           aria-label={`Sort by date, currently ${sortOrder === "desc" ? "newest first" : "oldest first"}`}
         >
-          {sortOrder === "desc" ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-          {sortOrder === "desc" ? "Newest" : "Oldest"}
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+              sortOrder === "asc" && "rotate-180"
+            )}
+          />
+          <span>{sortOrder === "desc" ? "Newest" : "Oldest"}</span>
         </Button>
       </div>
     )}
@@ -2350,7 +2693,7 @@ const Families2 = () => {
       <div
         style={{ clipPath: "inset(0 round 1rem)" }}
         className={cn(
-          "sticky top-0 z-30 flex items-center justify-between gap-2 transition-all duration-300 mb-1",
+          "sticky top-0 z-30 flex items-center justify-between gap-2 transition-[background-color,border-color,box-shadow] duration-300 ease-out mb-1",
           isScrolled
             ? "bg-background/85 dark:bg-background/90 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg py-2 px-3.5 rounded-2xl"
             : "bg-transparent border border-transparent py-1 px-2.5 rounded-2xl"
@@ -2360,18 +2703,24 @@ const Families2 = () => {
           {sortedFamilies.length} shown
         </span>
         <Button
-          variant="ghost"
+          variant="plain"
           onClick={() => setSortOrder((p) => (p === "asc" ? "desc" : "asc"))}
-          className="h-10 gap-1.5 rounded-xl px-3 text-xs font-medium text-muted-foreground hover:text-foreground active:bg-muted"
+          className="form-btn-ghost h-10 gap-1.5 rounded-xl px-3 text-xs font-medium"
           aria-label={`Sort by date, currently ${sortOrder === "desc" ? "newest first" : "oldest first"}`}
         >
-          {sortOrder === "desc" ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-          {sortOrder === "desc" ? "Newest" : "Oldest"}
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]",
+              sortOrder === "asc" && "rotate-180"
+            )}
+          />
+          <span>{sortOrder === "desc" ? "Newest" : "Oldest"}</span>
         </Button>
       </div>
     )}
-    <div ref={tableBodyRef} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {isLoading ? (
+    {/* <div ref={tableBodyRef} className="grid grid-cols-1 sm:grid-cols-2 gap-3"> */}
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {isInitialLoading ? (
         Array.from({ length: 6 }).map((_, i) => (
           <div key={i} className="rounded-2xl border border-border/40 bg-card/40 p-3.5 space-y-3">
             <div className="flex items-start gap-3">
@@ -2404,27 +2753,51 @@ const Families2 = () => {
           )}
         </div>
       ) : (
-        sortedFamilies.map((family: Family) => (
-          <FamilyRecord
-            key={family._id}
-            family={family}
-            t={t}
-            isCardView
-            columns={columns}
-            gridTemplate={gridTemplate}
-            columnTier={columnTier}
-            hasHover={hasHover}
-            selectionMode={selectionMode}
-            isSelected={selectedIds.has(family._id)}
-            isContextTarget={contextMenuFamily?._id === family._id}
-            actions={actionsByFamily.get(family._id) || []}
-            onOpen={handleOpenFamily}
-            onToggleSelect={handleToggleSelect}
-            onContextRequest={handleContextRequest}
-          />
-        ))
+        <>
+          {sortedFamilies.map((family: Family, idx: number) => (
+            <React.Fragment key={family._id}>
+              {/* {paginationMode === "stream" && idx > 0 && idx % (filters.limit || 20) === 0 && ( */}
+                {paginationMode === "stream" && pageStartAt.has(idx) && (
+
+                <StreamPageWaymarker
+                  // page={Math.floor(idx / (filters.limit || 20)) + 1}
+                  // limit={filters.limit || 20}
+                  className="col-span-full"
+                  page={pageStartAt.get(idx)!}
+                  limit={limit}
+                  total={totalCount}
+                  resourceName="Families"
+                />
+              )}
+              <FamilyRecord
+                family={family}
+                t={t}
+                isCardView
+                columns={columns}
+                gridTemplate={gridTemplate}
+                columnTier={columnTier}
+                hasHover={hasHover}
+                selectionMode={selectionMode}
+                isSelected={selectedIds.has(family._id)}
+                isContextTarget={contextMenuFamily?._id === family._id}
+                actions={actionsByFamily.get(family._id) || []}
+                onOpen={handleOpenFamily}
+                onToggleSelect={handleToggleSelect}
+                onContextRequest={handleContextRequest}
+              />
+            </React.Fragment>
+          ))}
+        </>
       )}
     </div>
+    <StreamSentinel
+      binding={stream.sentinel}
+      mode={paginationMode}
+      totalPages={totalPages}
+      totalCount={totalCount}
+      resourceName="families"
+      scrollContainerRef={tableBodyRef}
+    />
   </div>
 </div>
         ) : (
@@ -2482,7 +2855,7 @@ const Families2 = () => {
               style={{ scrollPaddingTop: 48 }}
             >
               <div className="flex flex-col relative z-0">
-                {isLoading ? (
+                {isInitialLoading ? (
                   Array.from({ length: 10 }).map((_, i) => (
                     <div key={i} style={{ gridTemplateColumns: gridTemplate }} className="grid gap-4 py-3 px-4 border-b border-border/10">
                       <Skeleton className="w-4 h-4 rounded" />
@@ -2506,31 +2879,81 @@ const Families2 = () => {
                     </p>
                   </div>
                 ) : (
-                  sortedFamilies.map((family: Family) => (
-                    <FamilyRecord
-                      key={family._id}
-                      family={family}
-                      t={t}
-                      isCardView={false}
-                      columns={columns}
-                      gridTemplate={gridTemplate}
-                      columnTier={columnTier}
-                      hasHover={hasHover}
-                      selectionMode={false}
-                      isSelected={selectedIds.has(family._id)}
-                      isContextTarget={contextMenuFamily?._id === family._id}
-                      actions={actionsByFamily.get(family._id) || []}
-                      onOpen={handleOpenFamily}
-                      onToggleSelect={handleToggleSelect}
-                      onContextRequest={handleContextRequest}
-                    />
-                  ))
+                  <>
+                    {sortedFamilies.map((family: Family, idx: number) => (
+                      <React.Fragment key={family._id}>
+                        {/* {paginationMode === "stream" && idx > 0 && idx % (filters.limit || 20) === 0 && ( */}
+                        {/* {paginationMode === "stream" && pageStartAt.has(idx) && ( */}
+                        {paginationMode === "stream" && pageStartAt.has(idx) && (
+                          <StreamPageWaymarker
+                            // page={Math.floor(idx / (filters.limit || 20)) + 1}
+                            // limit={filters.limit || 20}
+                            page={pageStartAt.get(idx)!}
+                            limit={limit}
+                            total={totalCount}
+                            resourceName="Families"
+                          />
+                        )}
+                        <FamilyRecord
+                          family={family}
+                          t={t}
+                          isCardView={false}
+                          columns={columns}
+                          gridTemplate={gridTemplate}
+                          columnTier={columnTier}
+                          hasHover={hasHover}
+                          selectionMode={false}
+                          isSelected={selectedIds.has(family._id)}
+                          isContextTarget={contextMenuFamily?._id === family._id}
+                          actions={actionsByFamily.get(family._id) || []}
+                          onOpen={handleOpenFamily}
+                          onToggleSelect={handleToggleSelect}
+                          onContextRequest={handleContextRequest}
+                        />
+                      </React.Fragment>
+                    ))}
+                  </>
                 )}
               </div>
+              <StreamSentinel
+                binding={stream.sentinel}
+                mode={paginationMode}
+                totalPages={totalPages}
+                totalCount={totalCount}
+                resourceName="families"
+                scrollContainerRef={tableBodyRef}
+              />
             </div>
           </div>
         )}
+
+        {/* Hold-to-Load Circular Sentinel for Stream Pagination
+        {paginationMode === "stream" && totalPages > 1 && (
+          <HoldToLoadSentinel
+            activePage={activePage}
+            totalPages={totalPages}
+            totalCount={totalCount}
+            resourceName="families"
+            isLoadingMore={isLoadingMore || (isFetching && families.length > 0)}
+            onLoadMore={handleLoadMore}
+            scrollContainerRef={tableBodyRef}
+          />
+        )} */}
       </div>
+
+      {/* ── Kinetic Dial Bead Pagination Controller ── */}
+      {totalPages > 1 && (
+        <KineticDialBead
+          activePage={activePage}
+          totalPages={totalPages}
+          mode={paginationMode}
+          // onPageJump={jumpToPage}
+          onPageJump={stream.handleDialPageJump}
+          onModeToggle={() => setPaginationMode(paginationMode === "stream" ? "paged" : "stream")}
+          onScrollToTop={stream.handleScrollToTop}
+          className={showBulkDock ? "mb-16" : ""}
+        />
+      )}
 
       {/* ══ BULK ACTION SURFACE ══
           Mobile: full-width bottom bar, safe-area padded, ≥44px targets.
@@ -2542,8 +2965,8 @@ const Families2 = () => {
           role="toolbar"
           aria-label={`Bulk actions, ${selectedIds.size} selected`}
           className={cn(
-            "fixed z-[100] bg-background/90 lg:bg-background/75 text-foreground border-border/60 backdrop-blur-xl ring-1 ring-white/10",
-            "shadow-[0_-8px_30px_rgba(0,0,0,0.18)] lg:shadow-[0_20px_50px_rgba(0,0,0,0.25)]",
+            "fixed z-[44] bg-background/95 lg:bg-background/75 text-foreground border-border/60 backdrop-blur-xl ring-1 ring-white/10",
+            "shadow-[0_-12px_36px_-12px_rgba(0,0,0,0.22)] lg:shadow-[0_20px_50px_rgba(0,0,0,0.25)]",
             isCardView
               ? "bottom-0 left-0 right-0 border-t px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] flex flex-col gap-2"
               : "bottom-6 left-1/2 w-max max-w-[92vw] rounded-full border px-4 py-2 flex items-center gap-2.5"
@@ -2561,10 +2984,11 @@ const Families2 = () => {
                   {selectedIds.size} selected
                 </span>
                 <Button
-                  variant="ghost"
-                  onClick={() => { setSelectedIds(new Set()); setSelectionMode(false); }}
+                  type="button"
+                  variant="plain"
+                  onClick={clearBulkSelection}
                   aria-label="Clear selection"
-                  className="h-11 w-11 shrink-0 rounded-xl p-0 text-muted-foreground active:bg-muted"
+                  className="h-11 w-11 shrink-0 rounded-xl p-0 text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/60 [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:bg-muted active:scale-[0.97] transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:active:scale-100 touch-manipulation select-none"
                 >
                   <X className="h-5 w-5" />
                 </Button>
@@ -2572,29 +2996,35 @@ const Families2 = () => {
               {/* 3 primary bulk actions, thumb-sized, ≥8px apart */}
               <div className="grid grid-cols-3 gap-2">
                 <Button
+                  type="button"
+                  variant="plain"
                   onClick={handleDockVerify}
-                  className="h-12 flex-col gap-0.5 rounded-xl bg-success/10 text-success hover:bg-success/20 active:bg-success/25 text-[11px] font-semibold shadow-none border border-success/25"
+                  className="h-12 flex-col gap-0.5 rounded-xl bg-success/10 text-success [@media(hover:hover)_and_(pointer:fine)]:hover:bg-success/20 active:bg-success/25 active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:active:scale-100 text-[11px] font-semibold shadow-none border border-success/25 touch-manipulation select-none"
                 >
                   <CheckCircle className="h-4 w-4" />
                   Verify
                 </Button>
                 <Button
+                  type="button"
+                  variant="plain"
                   onClick={() => {
                     const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
                     if (toRevert.length > 0) {
                       setPendingConfirmTarget(toRevert);
+                      clearBulkSelection();
                     }
                   }}
-                  className="h-12 flex-col gap-0.5 rounded-xl bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 active:bg-amber-500/25 text-[11px] font-semibold shadow-none border border-amber-500/25"
+                  className="h-12 flex-col gap-0.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-amber-500/20 active:bg-amber-500/25 active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:active:scale-100 text-[11px] font-semibold shadow-none border border-amber-500/25 touch-manipulation select-none"
                 >
                   <Clock className="h-4 w-4" />
                   Pending
                 </Button>
                 <Button
+                  type="button"
+                  variant="plain"
                   onClick={handleExportExcel}
                   disabled={isExporting}
-                  variant="outline"
-                  className="h-12 flex-col gap-0.5 rounded-xl border-border text-[11px] font-semibold text-foreground active:bg-muted"
+                  className="h-12 flex-col gap-0.5 rounded-xl bg-muted/40 border border-border/60 text-[11px] font-semibold text-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/70 active:bg-muted active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:active:scale-100 touch-manipulation select-none"
                 >
                   {isExporting ? (
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -2630,6 +3060,7 @@ const Families2 = () => {
                   const toRevert = families.filter((f: Family) => selectedIds.has(f._id));
                   if (toRevert.length > 0) {
                     setPendingConfirmTarget(toRevert);
+                    clearBulkSelection();
                   }
                 }}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
@@ -2656,7 +3087,7 @@ const Families2 = () => {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setSelectedIds(new Set())}
+                onClick={clearBulkSelection}
                 onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)}
                 aria-label="Clear selection"
                 className="relative z-10 h-8 w-8 p-0 flex items-center justify-center rounded-full text-muted-foreground hover:text-foreground hover:bg-transparent"
@@ -2772,6 +3203,7 @@ const Families2 = () => {
       <Sheet open={showContextSheet} onOpenChange={(open) => { if (!open) setContextMenuFamily(null); }}>
         <SheetContent
           side="bottom"
+          data-lenis-prevent
           className="rounded-t-3xl border-t border-border/60 p-0 pb-[env(safe-area-inset-bottom)] max-h-[85svh] overflow-y-auto overscroll-contain [&>button]:hidden"
         >
           <SheetHandle onClose={() => setContextMenuFamily(null)} />
@@ -2791,8 +3223,8 @@ const Families2 = () => {
                 type="button"
                 onClick={() => { action.run(); setContextMenuFamily(null); }}
                 className={cn(
-                  "flex min-h-[52px] items-center gap-3.5 rounded-xl px-3 text-left text-sm font-medium transition-colors",
-                  "active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "flex min-h-[52px] items-center gap-3.5 rounded-xl px-3 text-left text-sm font-medium transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                  "active:scale-[0.98] active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   action.tone ? TONE_TEXT[action.tone] : "text-foreground",
                   action.tone === "destructive" && "active:bg-destructive/10"
                 )}
@@ -2810,9 +3242,9 @@ const Families2 = () => {
 
           <div className="border-t border-border/40 p-3">
             <Button
-              variant="outline"
+              variant="plain"
               onClick={() => setContextMenuFamily(null)}
-              className="h-12 w-full rounded-xl text-sm font-semibold active:bg-muted"
+              className="form-btn-cancel h-12 w-full rounded-xl text-sm font-semibold"
             >
               Cancel
             </Button>
@@ -2824,6 +3256,7 @@ const Families2 = () => {
       <Sheet open={showFilterSheet} onOpenChange={setShowFilterSheet}>
         <SheetContent
           side="bottom"
+          data-lenis-prevent
           className="rounded-t-3xl border-t border-border/60 p-0 max-h-[88svh] flex flex-col [&>button]:hidden"
         >
           <SheetHandle onClose={() => setShowFilterSheet(false)} />
@@ -2834,7 +3267,10 @@ const Families2 = () => {
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 overflow-y-auto overscroll-contain border-t border-border/40 px-5 py-4 space-y-5">
+          <div
+            data-lenis-prevent
+            className="flex-1 overflow-y-auto overscroll-contain border-t border-border/40 px-5 py-4 space-y-5"
+          >
             <div className="space-y-2">
               <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Status</label>
               <Select value={filters.registrationStatus || "all"} onValueChange={(val) => handleFilterChange("registrationStatus", val)}>
@@ -2901,17 +3337,18 @@ const Families2 = () => {
           </div>
 
           {/* Sticky footer keeps both actions inside the thumb zone */}
-          <div className="shrink-0 flex items-center gap-2 border-t border-border/40 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+          <div className="shrink-0 flex items-center gap-2.5 border-t border-border/40 p-3.5 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))]">
             <Button
-              variant="outline"
+              variant="plain"
               onClick={resetFilters}
-              className="h-12 flex-1 rounded-xl text-sm font-semibold active:bg-muted"
+              className="form-btn-cancel h-12 flex-1 rounded-xl text-sm font-semibold"
             >
               <RotateCcw className="mr-1.5 h-4 w-4" /> Reset
             </Button>
             <Button
+              variant="plain"
               onClick={() => setShowFilterSheet(false)}
-              className="h-12 flex-[1.4] rounded-xl bg-primary text-sm font-semibold text-primary-foreground active:opacity-80"
+              className="form-btn-primary h-12 flex-[1.4] rounded-xl text-sm font-semibold"
             >
               Show {totalCount ? `${sortedFamilies.length} ` : ""}results
             </Button>
@@ -2949,16 +3386,14 @@ const Families2 = () => {
         family={verifyDialogFamily}
         open={verifyDialogOpen}
         onOpenChange={setVerifyDialogOpen}
+        onSuccess={clearBulkSelection}
       />
 
       <BatchVerificationWizardModal
-        families={selectedBatchFamilies}
+        families={batchWizardFamilies}
         open={batchWizardOpen}
         onOpenChange={setBatchWizardOpen}
-        onComplete={() => {
-          setSelectedIds(new Set());
-          setSelectionMode(false);
-        }}
+        onComplete={clearBulkSelection}
       />
 
       {/* ══ MARK AS PENDING CONFIRMATION MODAL ══ */}

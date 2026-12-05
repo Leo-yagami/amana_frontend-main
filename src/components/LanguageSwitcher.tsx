@@ -28,12 +28,13 @@ export function LanguageSwitcher() {
   );
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="outline"
+          type="button"
+          variant="plain"
           size="default"
-          className="w-fit gap-2"
+          className="form-btn-cancel h-9 px-3 rounded-xl w-fit gap-2 touch-manipulation select-none"
           aria-label={t('common.changeLanguage')}
         >
           <Globe className="h-4 w-4" />
@@ -42,13 +43,19 @@ export function LanguageSwitcher() {
           </span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent
+        align="end"
+        data-lenis-prevent
+        className="w-40 origin-[var(--radix-dropdown-menu-content-transform-origin)] duration-150"
+      >
         {languages.map((lang) => (
           <DropdownMenuItem
             key={lang.code}
             onClick={() => handleLanguageChange(lang.code)}
             className={
-              i18n.language?.toLowerCase().startsWith(lang.code) ? 'bg-primary/20' : ''
+              i18n.language?.toLowerCase().startsWith(lang.code)
+                ? 'bg-primary/20 cursor-pointer touch-manipulation'
+                : 'cursor-pointer touch-manipulation'
             }
           >
             <span className="mr-2">{lang.flag}</span>

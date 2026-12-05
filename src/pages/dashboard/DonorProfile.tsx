@@ -228,14 +228,20 @@ const DonorProfile = () => {
 
   const filteredDonations = useMemo(() => {
     if (!donor?.donations) return [];
-    return donor.donations.filter((d: any) => {
-      if (historyStatus !== "all" && d.status !== historyStatus) return false;
-      if (historyType !== "all" && d.donationType !== historyType) return false;
-      const received = d.receivedAt ? new Date(d.receivedAt) : null;
-      if (dateRange?.from && received && received < startOfDay(dateRange.from)) return false;
-      if (dateRange?.to && received && received > endOfDay(dateRange.to)) return false;
-      return true;
-    });
+    return donor.donations
+      .filter((d: any) => {
+        if (historyStatus !== "all" && d.status !== historyStatus) return false;
+        if (historyType !== "all" && d.donationType !== historyType) return false;
+        const received = d.receivedAt ? new Date(d.receivedAt) : null;
+        if (dateRange?.from && received && received < startOfDay(dateRange.from)) return false;
+        if (dateRange?.to && received && received > endOfDay(dateRange.to)) return false;
+        return true;
+      })
+      .sort((a: any, b: any) => {
+        const da = a.receivedAt ? new Date(a.receivedAt).getTime() : 0;
+        const db = b.receivedAt ? new Date(b.receivedAt).getTime() : 0;
+        return db - da;
+      });
   }, [donor?.donations, historyStatus, historyType, dateRange]);
 
   const handleExportHistoryPdf = () => {
@@ -619,7 +625,7 @@ const DonorProfile = () => {
                 <div data-lenis-prevent className="space-y-3 max-h-[32rem] overflow-y-auto pr-1">
                   {filteredDonations.map((donation: any) => (
                     <div
-                      key={donation.id}
+                      key={donation._id || donation.id}
                       className="border rounded-lg p-4 hover:bg-muted/50 transition-colors"
                     >
                       <div className="flex items-start justify-between mb-2">

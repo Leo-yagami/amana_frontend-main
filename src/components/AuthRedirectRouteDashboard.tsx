@@ -2,9 +2,12 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './../contexts/AuthContext';
 import { Skeleton } from '@/components/ui/skeleton';
 
-// Redirects authenticated users away from signup to dashboard
+// Redirects authenticated users away from auth forms to their target route (dashboard or payment)
 export const AuthRedirectRouteDashboard = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+  const searchParams = new URLSearchParams(location.search);
+  const redirectTo = searchParams.get('redirectTo') || '/dashboard';
 
   if (isLoading) return (
       <div className="min-h-svh flex items-center justify-center">
@@ -17,7 +20,7 @@ export const AuthRedirectRouteDashboard = ({ children }: { children: React.React
     );
   
   if (isAuthenticated && !(window as any).__isTransitioning) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={redirectTo} replace />;
   }
 
   return children;

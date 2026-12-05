@@ -26,6 +26,12 @@ const config: Record<string, { label: string; shortLabel: string; className: str
     className: "bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-900/70 dark:text-amber-300 dark:border-amber-700",
     icon: Home,
   },
+  mixed: {
+    label: "Mixed Classification",
+    shortLabel: "Mixed",
+    className: "bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600",
+    icon: Layers,
+  },
 };
 
 const ClassificationBadge = ({
@@ -40,9 +46,9 @@ const ClassificationBadge = ({
   const c = config[classification] || config.orphan;
   const Icon = c.icon;
   return (
-    <Badge variant="outline" className={`${c.className} text-xs`}>
+    <Badge variant="outline" className={`${c.className} text-xs font-medium`}>
       <Icon className="h-3 w-3 mr-1" />
-      {short ? c.shortLabel : t("dashboard.classifications." + classification)}
+      {short ? c.shortLabel : t("dashboard.classifications." + classification) || c.label}
     </Badge>
   );
 };
@@ -68,12 +74,7 @@ const FamilyClassificationBadge = ({
     if (classification.length === 1) {
       return <ClassificationBadge classification={classification[0]} t={t} short={short} />;
     }
-    return (
-      <Badge variant="outline" className="bg-gray-100 text-gray-700 border-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:border-gray-600 text-xs">
-        <Layers className="h-3 w-3 mr-1" />
-        {t("dashboard.classifications.mixed")}
-      </Badge>
-    );
+    return <ClassificationBadge classification="mixed" t={t} short={short} />;
   }
 
   return <ClassificationBadge classification={classification} t={t} short={short} />;

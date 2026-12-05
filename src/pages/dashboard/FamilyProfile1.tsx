@@ -71,6 +71,7 @@ import FamilyVerificationModal from "./components/verification/FamilyVerificatio
 import MemberProfileModal from "./components/MemberProfileModal";
 import { useFamilyStatusMutations } from "./components/verification/useFamilyStatusMutations";
 import { updateMemberInList, syncFamilyHeadWithMembers } from "@/utils/familyMemberUtils";
+import { normalizeSupportHistoryList } from "@/utils/supportHistory";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
@@ -185,7 +186,7 @@ const StatChip = ({
   value: string | number;
   color: string;
 }) => (
-  <div className="anim-in flex items-center gap-3 bg-background/25 border border-border/20 rounded-2xl px-4 py-3 shrink-0 hover:bg-background/40 transition-colors duration-200">
+  <div className="anim-in flex items-center gap-3 bg-background/25 border border-border/20 rounded-2xl px-4 py-3 shrink-0 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 transition-colors duration-150">
     <Icon className={cn("w-4 h-4 shrink-0", color)} />
     <div>
       <div className="text-lg font-bold leading-none tabular-nums">{value}</div>
@@ -228,7 +229,7 @@ const MemberCard = ({
           onClick();
         }
       }}
-      className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/25 border border-border/20 rounded-2xl p-4 flex flex-col gap-3 hover:bg-background/45 hover:border-border/40 hover:scale-[1.02] active:scale-[0.97] transition-all duration-200 snap-start select-none"
+      className="anim-in family-member-card shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/25 border border-border/20 rounded-2xl p-4 flex flex-col gap-3 snap-start touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
     >
       {/* Avatar */}
       <div className="w-12 h-12 rounded-xl overflow-hidden bg-muted/30 flex items-center justify-center border border-border/20">
@@ -241,7 +242,7 @@ const MemberCard = ({
 
       {/* Name */}
       <div>
-        <p className="font-semibold text-sm leading-tight line-clamp-2 group-hover:text-foreground transition-colors">
+        <p className="font-semibold text-sm leading-tight line-clamp-2 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-foreground transition-colors duration-150">
           {member.fullName}
         </p>
         <p className="text-[11px] text-muted-foreground mt-0.5 capitalize truncate">
@@ -251,7 +252,7 @@ const MemberCard = ({
 
       {/* Badges */}
       <div className="flex flex-col gap-1 mt-auto">
-        <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border w-fit uppercase tracking-wide", ageCfg.cls)}>
+        <span className={cn("text-[10px] font-semibold px-2 py-0.5 rounded-full border w-fit uppercase tracking-wide tabular-nums", ageCfg.cls)}>
           {exactAge ? `${exactAge} yrs` : (age || "—")}
         </span>
         {member.isOrphan && (
@@ -279,7 +280,7 @@ const TimelineEntry = ({ history, t }: { history: SupportHistory; t: (k: string)
       {/* Timeline dot */}
       <div className="absolute left-0 top-4 w-2.5 h-2.5 rounded-full bg-[#F59E0B] border-2 border-background shadow-sm" />
 
-      <div className="bg-background/25 border border-border/20 rounded-2xl overflow-hidden hover:border-border/35 transition-colors duration-200">
+      <div className="bg-background/25 border border-border/20 rounded-2xl overflow-hidden [@media(hover:hover)_and_(pointer:fine)]:hover:border-border/35 transition-colors duration-150">
         {/* Header row */}
         <div className="flex items-start justify-between gap-3 p-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -310,13 +311,18 @@ const TimelineEntry = ({ history, t }: { history: SupportHistory; t: (k: string)
             )}
             {hasExtra && (
               <button
+                type="button"
+                aria-expanded={expanded}
+                aria-label={expanded ? "Collapse support details" : "Expand support details"}
                 onClick={() => setExpanded(v => !v)}
-                className="w-6 h-6 rounded-full bg-muted/30 flex items-center justify-center hover:bg-muted/60 transition-colors shrink-0"
+                className="form-btn-ghost w-8 h-8 sm:w-7 sm:h-7 rounded-full flex items-center justify-center shrink-0 touch-manipulation"
               >
-                {expanded
-                  ? <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
-                  : <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
-                }
+                <ChevronDown
+                  className={cn(
+                    "w-3.5 h-3.5 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                    expanded && "rotate-180"
+                  )}
+                />
               </button>
             )}
           </div>
@@ -324,7 +330,7 @@ const TimelineEntry = ({ history, t }: { history: SupportHistory; t: (k: string)
 
         {/* Expanded content */}
         {expanded && hasExtra && (
-          <div className="border-t border-border/20 px-4 pb-4 pt-3 space-y-3">
+          <div className="border-t border-border/20 px-4 pb-4 pt-3 space-y-3 animate-in fade-in-0 duration-150">
             {history.description && (
               <p className="text-sm text-muted-foreground leading-relaxed">{history.description}</p>
             )}
@@ -451,7 +457,7 @@ const FamilyProfile1 = () => {
     setLoadingHistory(true);
     try {
       const response = await supportHistoryApi.getAll({ familyId: id, limit: 50 });
-      setSupportHistory(response.data);
+      setSupportHistory(normalizeSupportHistoryList(response.data));
     } catch (error) {
       console.error("Failed to fetch support history", error);
     } finally {
@@ -580,36 +586,52 @@ const FamilyProfile1 = () => {
 
   const effectiveClassifications = getEffectiveClassification();
 
-  // ── Animations ────────────────────────────────────────────────────────────
+  // ── Animations (once per family ID; <= 300ms ease-out with reduced-motion fallback)
 
   useLayoutEffect(() => {
     if (!loadingFamily && family && animatedIdRef.current !== family._id) {
       animatedIdRef.current = family._id;
 
       if (!layoutRef.current) return;
+      gsap.set(layoutRef.current, { visibility: "visible" });
 
-      if (
-        typeof window !== "undefined" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
-        gsap.set(layoutRef.current, { visibility: "visible" });
-        return;
-      }
+      const mm = gsap.matchMedia();
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        const items = layoutRef.current?.querySelectorAll(".anim-in");
+        if (!items?.length) return;
+        gsap.fromTo(
+          items,
+          { opacity: 0, y: 8, scale: 0.99 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.24,
+            stagger: 0.035,
+            ease: "power3.out",
+            force3D: true,
+            overwrite: "auto",
+            clearProps: "opacity,transform",
+          }
+        );
+      });
+      mm.add("(prefers-reduced-motion: reduce)", () => {
+        const items = layoutRef.current?.querySelectorAll(".anim-in");
+        if (!items?.length) return;
+        gsap.fromTo(
+          items,
+          { opacity: 0 },
+          {
+            opacity: 1,
+            duration: 0.15,
+            ease: "power2.out",
+            overwrite: "auto",
+            clearProps: "opacity",
+          }
+        );
+      });
 
-      const items = layoutRef.current.querySelectorAll(".anim-in");
-      if (items.length > 0) {
-        gsap.set(items, { opacity: 0, y: 12 });
-        gsap.set(layoutRef.current, { visibility: "visible" });
-        gsap.to(items, {
-          opacity: 1,
-          y: 0,
-          duration: 0.5,
-          stagger: 0.04,
-          ease: "power2.out",
-        });
-      } else {
-        gsap.set(layoutRef.current, { visibility: "visible" });
-      }
+      return () => mm.revert();
     }
   }, [loadingFamily, family]);
 
@@ -619,10 +641,15 @@ const FamilyProfile1 = () => {
 
   if (!family) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4">
+      <div className="flex flex-col items-center justify-center h-full gap-4 px-4">
         <AlertCircle className="w-10 h-10 text-destructive opacity-60" />
-        <p className="text-muted-foreground">{t("familyProfile.familyNotFound")}</p>
-        <Button variant="outline" onClick={() => navigate("/dashboard/families")}>
+        <p className="text-muted-foreground text-center">{t("familyProfile.familyNotFound")}</p>
+        <Button
+          type="button"
+          variant="plain"
+          className="form-btn-cancel rounded-xl h-10 px-4 text-sm font-medium touch-manipulation"
+          onClick={() => navigate("/dashboard/families")}
+        >
           <ArrowLeft className="w-4 h-4 mr-2" /> Go Back
         </Button>
       </div>
@@ -646,32 +673,41 @@ const FamilyProfile1 = () => {
       {/* ── Top bar (mobile only) ─────────────────────────────────────────── */}
       <div className="lg:hidden relative z-20 flex items-center justify-between px-4 py-3 border-b border-border/15 bg-background/40 backdrop-blur-md shrink-0">
         <Button
-          variant="ghost"
+          type="button"
+          variant="plain"
           size="sm"
           onClick={() => navigate("/dashboard/families")}
-          className="rounded-full px-3 -ml-2 h-9"
+          className="form-btn-ghost rounded-full px-3 -ml-2 h-9 touch-manipulation"
         >
           <ArrowLeft className="w-4 h-4 mr-1" />
-          {/* PREVIOUS:
-          <span className="text-sm">Families</span> */}
           <span className="text-sm">{t("familyProfile.backToFamilies") || "Families"}</span>
         </Button>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="rounded-full h-9 w-9">
+            <Button
+              type="button"
+              variant="plain"
+              size="icon"
+              aria-label="More family actions"
+              className="form-btn-ghost rounded-full h-9 w-9 touch-manipulation select-none focus:ring-0 focus-visible:ring-0"
+            >
               <MoreHorizontal className="w-4 h-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
+          <DropdownMenuContent
+            align="end"
+            data-lenis-prevent
+            className="w-48 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl origin-[var(--radix-dropdown-menu-content-transform-origin)] duration-150"
+          >
             {canEditRecord(family.createdBy) && family.registrationStatus !== "verified" && (
-              <DropdownMenuItem onClick={handleVerify} className="py-2.5 gap-2 cursor-pointer">
+              <DropdownMenuItem onClick={handleVerify} className="py-2.5 gap-2 cursor-pointer touch-manipulation">
                 <CheckCircle className="w-4 h-4 text-emerald-500" />
                 {t("familyProfile.verifyFamily")}
               </DropdownMenuItem>
             )}
             {canEditRecord(family.createdBy) && family.registrationStatus === "verified" && (
               <>
-                <DropdownMenuItem onClick={handleVerify} className="py-2.5 gap-2 cursor-pointer">
+                <DropdownMenuItem onClick={handleVerify} className="py-2.5 gap-2 cursor-pointer touch-manipulation">
                   <CheckCircle className="w-4 h-4 text-emerald-500" />
                   Edit Classification
                 </DropdownMenuItem>
@@ -680,7 +716,7 @@ const FamilyProfile1 = () => {
                     await revertToPending(family);
                     fetchFamily();
                   }}
-                  className="py-2.5 gap-2 cursor-pointer text-amber-600 focus:text-amber-600"
+                  className="py-2.5 gap-2 cursor-pointer text-amber-600 focus:text-amber-600 touch-manipulation"
                 >
                   <Clock className="w-4 h-4 text-amber-500" />
                   Mark as Pending
@@ -689,11 +725,11 @@ const FamilyProfile1 = () => {
             )}
             {canEditRecord(family.createdBy) && (
               <>
-                <DropdownMenuItem onClick={goToEdit} className="py-2.5 gap-2 cursor-pointer">
+                <DropdownMenuItem onClick={goToEdit} className="py-2.5 gap-2 cursor-pointer touch-manipulation">
                   <Edit className="w-4 h-4" />
                   {t("familyProfile.editDetails")}
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={goToEditMembers} className="py-2.5 gap-2 cursor-pointer">
+                <DropdownMenuItem onClick={goToEditMembers} className="py-2.5 gap-2 cursor-pointer touch-manipulation">
                   <Users className="w-4 h-4" />
                   {t("familyProfile.manageMembers")}
                 </DropdownMenuItem>
@@ -725,10 +761,11 @@ const FamilyProfile1 = () => {
         >
           {/* Back */}
           <button
+            type="button"
             onClick={() => navigate("/dashboard/families")}
-            className="anim-in flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors mb-8 -ml-1 group w-fit"
+            className="anim-in flex items-center gap-1.5 text-sm text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground transition-[color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:active:scale-100 touch-manipulation select-none mb-8 -ml-1 group w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 rounded-lg px-1.5 py-1"
           >
-            <ArrowLeft className="w-4 h-4 transition-transform group-hover:-translate-x-0.5" />
+            <ArrowLeft className="w-4 h-4 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-x-0.5 motion-reduce:transition-none" />
             {t("familyProfile.backToFamilies") || "Back to Families"}
           </button>
 
@@ -769,24 +806,24 @@ const FamilyProfile1 = () => {
               </div>
               <div className="anim-in space-y-2.5 mb-8">
                 {family.primaryPhone && (
-                  <a href={`tel:${family.primaryPhone}`} className="flex items-center gap-2.5 text-sm text-muted-foreground hover:text-foreground transition-colors group">
-                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 group-hover:bg-muted/35 transition-colors">
+                  <a href={`tel:${family.primaryPhone}`} className="flex items-center gap-2.5 text-sm text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground transition-colors duration-150 group touch-manipulation">
+                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
                       <Phone className="w-3.5 h-3.5" />
                     </div>
                     <span className="truncate">{family.primaryPhone}</span>
                   </a>
                 )}
                 {family.secondaryPhone && (
-                  <a href={`tel:${family.secondaryPhone}`} className="flex items-center gap-2.5 text-sm text-muted-foreground hover:text-foreground transition-colors group">
-                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 group-hover:bg-muted/35 transition-colors">
+                  <a href={`tel:${family.secondaryPhone}`} className="flex items-center gap-2.5 text-sm text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground transition-colors duration-150 group touch-manipulation">
+                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
                       <Phone className="w-3.5 h-3.5" />
                     </div>
                     <span className="truncate">{family.secondaryPhone}</span>
                   </a>
                 )}
                 {family.email && (
-                  <a href={`mailto:${family.email}`} className="flex items-center gap-2.5 text-sm text-muted-foreground hover:text-foreground transition-colors group">
-                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 group-hover:bg-muted/35 transition-colors">
+                  <a href={`mailto:${family.email}`} className="flex items-center gap-2.5 text-sm text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground transition-colors duration-150 group touch-manipulation">
+                    <div className="w-7 h-7 rounded-lg bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
                       <Mail className="w-3.5 h-3.5" />
                     </div>
                     <span className="truncate">{family.email}</span>
@@ -829,8 +866,9 @@ const FamilyProfile1 = () => {
                 </p>
                 {family.notes.length > 200 && (
                   <button
+                    type="button"
                     onClick={() => setNotesExpanded(v => !v)}
-                    className="text-[11px] text-muted-foreground/60 hover:text-muted-foreground mt-1.5 transition-colors flex items-center gap-1"
+                    className="form-btn-ghost text-[11px] mt-1.5 px-2 py-1 -ml-2 rounded-lg flex items-center gap-1 touch-manipulation"
                   >
                     {notesExpanded ? <><ChevronUp className="w-3 h-3" /> Less</> : <><ChevronDown className="w-3 h-3" /> More</>}
                   </button>
@@ -842,7 +880,9 @@ const FamilyProfile1 = () => {
           {/* ── Desktop actions ──────────────────── */}
           <div className="anim-in mt-auto pt-4 border-t border-border/15 space-y-2">
             <Button
-              className="w-full rounded-xl h-10 font-semibold text-sm"
+              type="button"
+              variant="plain"
+              className="form-btn-primary w-full rounded-xl h-10 font-semibold text-sm touch-manipulation"
               onClick={() => setShowRecordSupportModal(true)}
             >
               <Heart className="w-4 h-4 mr-2" />
@@ -851,8 +891,9 @@ const FamilyProfile1 = () => {
             {canEditRecord(family.createdBy) && (
               <>
                 <Button
-                  variant="outline"
-                  className="w-full rounded-xl h-10 text-sm border-border/25 bg-background/20 hover:bg-background/40"
+                  type="button"
+                  variant="plain"
+                  className="form-btn-cancel w-full rounded-xl h-10 text-sm font-medium touch-manipulation"
                   onClick={goToEdit}
                 >
                   <Edit className="w-4 h-4 mr-2" />
@@ -860,8 +901,9 @@ const FamilyProfile1 = () => {
                 </Button>
                 {family.registrationStatus !== "verified" && (
                   <Button
-                    variant="outline"
-                    className="w-full rounded-xl h-10 text-sm border-emerald-500/25 text-emerald-600 hover:bg-emerald-500/8 bg-background/20"
+                    type="button"
+                    variant="plain"
+                    className="form-btn-secondary w-full rounded-xl h-10 text-sm font-semibold touch-manipulation"
                     onClick={handleVerify}
                   >
                     <CheckCircle className="w-4 h-4 mr-2" />
@@ -912,7 +954,13 @@ const FamilyProfile1 = () => {
                   <p className="text-xs text-muted-foreground mt-0.5">{t("familyProfile.incompleteAlertDesc")}</p>
                 </div>
               </div>
-              <Button size="sm" variant="outline" onClick={goToEdit} className="rounded-xl text-xs shrink-0 border-destructive/25 text-destructive hover:bg-destructive/10">
+              <Button
+                type="button"
+                size="sm"
+                variant="plain"
+                onClick={goToEdit}
+                className="form-btn-destructive-outline rounded-xl text-xs h-8 px-3 font-medium shrink-0 touch-manipulation"
+              >
                 {t("familyProfile.completeRegistration")}
               </Button>
             </div>
@@ -927,7 +975,13 @@ const FamilyProfile1 = () => {
                   <p className="text-xs text-muted-foreground mt-0.5">{t("familyProfile.pendingAlertDesc")}</p>
                 </div>
               </div>
-              <Button size="sm" variant="outline" onClick={handleVerify} className="rounded-xl text-xs shrink-0 border-amber-500/25 text-amber-600 hover:bg-amber-500/10">
+              <Button
+                type="button"
+                size="sm"
+                variant="plain"
+                onClick={handleVerify}
+                className="form-btn-cancel rounded-xl text-xs h-8 px-3 font-medium shrink-0 border-amber-500/30 text-amber-600 dark:text-amber-400 touch-manipulation"
+              >
                 {t("familyProfile.verifyNow")}
               </Button>
             </div>
@@ -953,12 +1007,12 @@ const FamilyProfile1 = () => {
               <SectionLabel>Contact</SectionLabel>
               <div className="flex flex-wrap gap-2">
                 {family.primaryPhone && (
-                  <a href={`tel:${family.primaryPhone}`} className="flex items-center gap-2 bg-background/25 border border-border/20 rounded-xl px-3.5 py-2 hover:bg-background/45 transition-colors text-sm">
+                  <a href={`tel:${family.primaryPhone}`} className="event-interactive-row flex items-center gap-2 bg-background/25 border border-border/20 rounded-xl px-3.5 py-2 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/45 text-sm touch-manipulation select-none">
                     <Phone className="w-3.5 h-3.5 text-muted-foreground" /> {family.primaryPhone}
                   </a>
                 )}
                 {family.email && (
-                  <a href={`mailto:${family.email}`} className="flex items-center gap-2 bg-background/25 border border-border/20 rounded-xl px-3.5 py-2 hover:bg-background/45 transition-colors text-sm">
+                  <a href={`mailto:${family.email}`} className="event-interactive-row flex items-center gap-2 bg-background/25 border border-border/20 rounded-xl px-3.5 py-2 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/45 text-sm touch-manipulation select-none">
                     <Mail className="w-3.5 h-3.5 text-muted-foreground" /> {family.email}
                   </a>
                 )}
@@ -978,7 +1032,13 @@ const FamilyProfile1 = () => {
                 <p className="text-sm font-medium text-muted-foreground">{t("familyProfile.noMembersYet")}</p>
                 <p className="text-xs text-muted-foreground/60 mt-0.5">{t("familyProfile.addFirstMember")}</p>
               </div>
-              <Button size="sm" onClick={goToEditMembers} className="rounded-xl text-xs h-8">
+              <Button
+                type="button"
+                variant="plain"
+                size="sm"
+                onClick={goToEditMembers}
+                className="form-btn-primary rounded-xl text-xs h-8 px-3.5 font-semibold touch-manipulation"
+              >
                 <UserPlus className="w-3.5 h-3.5 mr-1.5" /> Add Member
               </Button>
             </div>
@@ -1006,11 +1066,20 @@ const FamilyProfile1 = () => {
               })}
               {/* Add member ghost card */}
               <div
+                role="button"
+                tabIndex={0}
+                data-clickable="true"
                 onClick={goToEditMembers}
-                className="anim-in shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/15 border border-dashed border-border/30 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 hover:bg-background/30 hover:border-border/50 transition-all duration-200 snap-start min-h-[140px]"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    goToEditMembers();
+                  }
+                }}
+                className="anim-in event-interactive-row shrink-0 w-36 sm:w-40 cursor-pointer group bg-background/15 border border-dashed border-border/30 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 snap-start min-h-[140px] touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-                <div className="w-10 h-10 rounded-xl bg-muted/20 flex items-center justify-center group-hover:bg-muted/35 transition-colors">
-                  <UserPlus className="w-5 h-5 text-muted-foreground/40 group-hover:text-muted-foreground/60 transition-colors" />
+                <div className="w-10 h-10 rounded-xl bg-muted/20 flex items-center justify-center [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
+                  <UserPlus className="w-5 h-5 text-muted-foreground/40 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-muted-foreground/60 transition-colors duration-150" />
                 </div>
                 <span className="text-xs text-muted-foreground/50 text-center leading-tight">Manage Members</span>
               </div>
@@ -1023,24 +1092,24 @@ const FamilyProfile1 = () => {
               <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-muted/20 flex">
                 {ageDistribution.adults > 0 && (
                   <div
-                    className="h-full bg-emerald-500/60 transition-all"
+                    className="h-full bg-emerald-500/60 transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
                     style={{ width: `${(ageDistribution.adults / members.length) * 100}%` }}
                   />
                 )}
                 {ageDistribution.teens > 0 && (
                   <div
-                    className="h-full bg-purple-500/60 transition-all"
+                    className="h-full bg-purple-500/60 transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
                     style={{ width: `${(ageDistribution.teens / members.length) * 100}%` }}
                   />
                 )}
                 {ageDistribution.children > 0 && (
                   <div
-                    className="h-full bg-blue-500/60 transition-all"
+                    className="h-full bg-blue-500/60 transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
                     style={{ width: `${(ageDistribution.children / members.length) * 100}%` }}
                   />
                 )}
               </div>
-              <div className="flex items-center gap-3 text-[10px] text-muted-foreground shrink-0">
+              <div className="flex items-center gap-3 text-[10px] text-muted-foreground shrink-0 tabular-nums">
                 {ageDistribution.adults > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500/60 inline-block" />{ageDistribution.adults} adult{ageDistribution.adults !== 1 ? "s" : ""}</span>}
                 {ageDistribution.teens > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-purple-500/60 inline-block" />{ageDistribution.teens} teen{ageDistribution.teens !== 1 ? "s" : ""}</span>}
                 {ageDistribution.children > 0 && <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-500/60 inline-block" />{ageDistribution.children} child{ageDistribution.children !== 1 ? "ren" : ""}</span>}
@@ -1058,8 +1127,9 @@ const FamilyProfile1 = () => {
                 </p>
                 {family.notes.length > 150 && (
                   <button
+                    type="button"
                     onClick={() => setNotesExpanded(v => !v)}
-                    className="text-xs text-muted-foreground/60 hover:text-muted-foreground mt-2 flex items-center gap-1 transition-colors"
+                    className="form-btn-ghost text-xs mt-2 px-2 py-1 -ml-2 rounded-lg flex items-center gap-1 touch-manipulation"
                   >
                     {notesExpanded ? <><ChevronUp className="w-3.5 h-3.5" /> Show less</> : <><ChevronDown className="w-3.5 h-3.5" /> Show more</>}
                   </button>
@@ -1089,7 +1159,13 @@ const FamilyProfile1 = () => {
                 <p className="text-sm text-muted-foreground font-medium">{t("familyProfile.noSupportHistory")}</p>
                 <p className="text-xs text-muted-foreground/50 mt-0.5">No aid has been recorded yet.</p>
               </div>
-              <Button size="sm" className="rounded-xl text-xs h-8" onClick={() => setShowRecordSupportModal(true)}>
+              <Button
+                type="button"
+                variant="plain"
+                size="sm"
+                className="form-btn-primary rounded-xl text-xs h-8 px-3.5 font-semibold touch-manipulation"
+                onClick={() => setShowRecordSupportModal(true)}
+              >
                 <Heart className="w-3.5 h-3.5 mr-1.5" /> Record First Support
               </Button>
             </div>
@@ -1097,8 +1173,8 @@ const FamilyProfile1 = () => {
             <div className="relative space-y-3">
               {/* Vertical line */}
               <div className="absolute left-[4px] top-4 bottom-4 w-px bg-gradient-to-b from-[#F59E0B]/40 via-border/20 to-transparent" />
-              {supportHistory.map((history) => (
-                <TimelineEntry key={history.id} history={history} t={t} />
+              {supportHistory.map((history, idx) => (
+                <TimelineEntry key={history._id || history.id || idx} history={history} t={t} />
               ))}
             </div>
           )}
@@ -1114,7 +1190,7 @@ const FamilyProfile1 = () => {
                     href={doc.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="anim-in flex items-start gap-3 bg-background/25 border border-border/20 rounded-2xl p-4 hover:bg-background/45 hover:border-border/40 transition-all duration-200 group"
+                    className="anim-in flex items-start gap-3 bg-background/25 border border-border/20 rounded-2xl p-4 hover:bg-background/45 hover:border-border/40 transition-colors duration-200 group"
                   >
                     <div className="w-9 h-9 rounded-xl bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 group-hover:bg-muted/35 transition-colors">
                       <FileText className="w-4.5 h-4.5 text-muted-foreground/60" />
@@ -1142,27 +1218,25 @@ const FamilyProfile1 = () => {
                   <div className="flex-1 h-px bg-border/25" />
                 </div>
                 <Button
-                  variant="ghost"
+                  type="button"
+                  variant="plain"
                   size="sm"
+                  aria-expanded={showAdditionalInfo}
                   onClick={() => setShowAdditionalInfo((v) => !v)}
-                  className="ml-3 rounded-xl text-xs h-7 border border-border/20 bg-background/20 hover:bg-background/40 text-muted-foreground hover:text-foreground shrink-0"
+                  className="form-btn-cancel ml-3 rounded-xl text-xs h-8 sm:h-7 px-3 shrink-0 font-medium touch-manipulation"
                 >
-                  {showAdditionalInfo ? (
-                    <>
-                      <ChevronUp className="w-3.5 h-3.5 mr-1.5" />
-                      {t("familyProfile.hideDetails")}
-                    </>
-                  ) : (
-                    <>
-                      <ChevronDown className="w-3.5 h-3.5 mr-1.5" />
-                      {t("familyProfile.showDetails")}
-                    </>
-                  )}
+                  <ChevronDown
+                    className={cn(
+                      "w-3.5 h-3.5 mr-1.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                      showAdditionalInfo && "rotate-180"
+                    )}
+                  />
+                  {showAdditionalInfo ? t("familyProfile.hideDetails") : t("familyProfile.showDetails")}
                 </Button>
               </div>
 
               {showAdditionalInfo && (
-                <div className="anim-in grid grid-cols-1 md:grid-cols-2 gap-4 p-5 bg-background/20 border border-border/20 rounded-2xl mb-2">
+                <div className="anim-in animate-in fade-in-0 duration-150 grid grid-cols-1 md:grid-cols-2 gap-4 p-5 bg-background/20 border border-border/20 rounded-2xl mb-2">
                   {/* Location & Address */}
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground/70">
@@ -1229,7 +1303,7 @@ const FamilyProfile1 = () => {
                       </div>
                       <div className="p-2.5 rounded-xl bg-muted/15 border border-border/10">
                         <span className="text-muted-foreground block text-[10px] uppercase font-semibold">{t("familyProfile.monthlyRent")}</span>
-                        <span className="font-medium text-foreground">
+                        <span className="font-medium text-foreground tabular-nums">
                           {family.monthlyRentAmount ? `${family.monthlyRentAmount.toLocaleString()} ETB` : "None / Owned"}
                         </span>
                       </div>
@@ -1262,14 +1336,15 @@ const FamilyProfile1 = () => {
             </div>
             {canEditRecord(family.createdBy) && (
               <Button
+                type="button"
                 size="sm"
-                variant="outline"
+                variant="plain"
                 onClick={() => {
                   setDocTitle("");
                   setUploadFile(null);
                   setUploadModalOpen(true);
                 }}
-                className="ml-3 rounded-xl text-xs h-7 border-border/25 bg-background/20 hover:bg-background/40 shrink-0"
+                className="form-btn-cancel ml-3 rounded-xl text-xs h-8 sm:h-7 px-3 font-medium shrink-0 touch-manipulation"
               >
                 <Upload className="w-3.5 h-3.5 mr-1.5" />
                 {t("familyProfile.uploadDocument")}
@@ -1290,13 +1365,15 @@ const FamilyProfile1 = () => {
               </div>
               {canEditRecord(family.createdBy) && (
                 <Button
+                  type="button"
+                  variant="plain"
                   size="sm"
                   onClick={() => {
                     setDocTitle("");
                     setUploadFile(null);
                     setUploadModalOpen(true);
                   }}
-                  className="rounded-xl text-xs h-8 mt-1"
+                  className="form-btn-primary rounded-xl text-xs h-8 px-3.5 font-semibold mt-1 touch-manipulation"
                 >
                   <Upload className="w-3.5 h-3.5 mr-1.5" />
                   {t("familyProfile.uploadDocument")}
@@ -1311,23 +1388,32 @@ const FamilyProfile1 = () => {
                 return (
                   <div
                     key={`${doc.url}-${index}`}
-                    className="anim-in flex flex-col bg-background/25 border border-border/20 rounded-2xl overflow-hidden hover:bg-background/40 hover:border-border/40 transition-all duration-200 group"
+                    className="anim-in flex flex-col bg-background/25 border border-border/20 rounded-2xl overflow-hidden [@media(hover:hover)_and_(pointer:fine)]:hover:bg-background/40 [@media(hover:hover)_and_(pointer:fine)]:hover:border-border/40 transition-colors duration-150 group"
                   >
                     {/* Thumbnail if image */}
                     {isImg ? (
                       <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Preview ${doc.title || "document"}`}
                         onClick={() => setPreviewDoc(doc)}
-                        className="relative w-full h-32 bg-muted/30 cursor-pointer overflow-hidden border-b border-border/15 group-hover:opacity-95 transition-opacity flex items-center justify-center"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPreviewDoc(doc);
+                          }
+                        }}
+                        className="relative w-full h-32 bg-muted/30 cursor-pointer overflow-hidden border-b border-border/15 flex items-center justify-center touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                       >
                         <img
                           src={fullUrl}
                           alt={doc.title}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          className="w-full h-full object-cover transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
                           onError={(e) => {
                             (e.target as HTMLElement).style.display = "none";
                           }}
                         />
-                        <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <div className="absolute inset-0 bg-black/25 opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100 transition-opacity duration-150 flex items-center justify-center">
                           <span className="bg-background/85 backdrop-blur-md text-foreground text-xs font-medium px-2.5 py-1 rounded-full flex items-center gap-1 shadow-sm">
                             <Eye className="w-3.5 h-3.5" /> {t("familyProfile.previewDocument")}
                           </span>
@@ -1338,12 +1424,12 @@ const FamilyProfile1 = () => {
                     {/* Card Content */}
                     <div className="p-3.5 flex items-start gap-3 flex-1">
                       {!isImg && (
-                        <div className="w-9 h-9 rounded-xl bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 group-hover:bg-muted/35 transition-colors">
+                        <div className="w-9 h-9 rounded-xl bg-muted/20 border border-border/15 flex items-center justify-center shrink-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
                           <FileText className="w-4.5 h-4.5 text-muted-foreground/60" />
                         </div>
                       )}
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate text-foreground group-hover:text-primary transition-colors">
+                        <p className="text-sm font-semibold truncate text-foreground [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-primary transition-colors duration-150">
                           {doc.title || "Untitled Document"}
                         </p>
                         {doc.uploadedAt && (
@@ -1357,12 +1443,12 @@ const FamilyProfile1 = () => {
 
                     {/* Card Footer Actions */}
                     <div className="px-3 py-2 border-t border-border/15 bg-muted/10 flex items-center justify-between gap-1 text-xs text-muted-foreground">
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 flex-wrap">
                         {isImg ? (
                           <button
                             type="button"
                             onClick={() => setPreviewDoc(doc)}
-                            className="px-2 py-1 rounded-lg hover:bg-muted/30 hover:text-foreground transition-colors flex items-center gap-1"
+                            className="form-btn-ghost h-8 sm:h-7 px-2 rounded-lg flex items-center gap-1 touch-manipulation"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>{t("familyProfile.previewDocument")}</span>
@@ -1372,7 +1458,7 @@ const FamilyProfile1 = () => {
                           href={fullUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2 py-1 rounded-lg hover:bg-muted/30 hover:text-foreground transition-colors flex items-center gap-1"
+                          className="form-btn-ghost h-8 sm:h-7 px-2 rounded-lg flex items-center gap-1 touch-manipulation"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>{t("familyProfile.openInNewTab")}</span>
@@ -1380,7 +1466,7 @@ const FamilyProfile1 = () => {
                         <a
                           href={fullUrl}
                           download
-                          className="px-2 py-1 rounded-lg hover:bg-muted/30 hover:text-foreground transition-colors flex items-center gap-1"
+                          className="form-btn-ghost h-8 sm:h-7 px-2 rounded-lg flex items-center gap-1 touch-manipulation"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{t("familyProfile.downloadDocument")}</span>
@@ -1391,7 +1477,8 @@ const FamilyProfile1 = () => {
                         <button
                           type="button"
                           onClick={() => setDocToDelete(doc)}
-                          className="p-1 rounded-lg text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                          className="form-btn-destructive-ghost h-8 w-8 sm:h-7 sm:w-7 rounded-lg inline-flex items-center justify-center shrink-0 touch-manipulation"
+                          aria-label={t("familyProfile.deleteDocument")}
                           title={t("familyProfile.deleteDocument")}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1405,15 +1492,26 @@ const FamilyProfile1 = () => {
               {/* Ghost card to add more */}
               {canEditRecord(family.createdBy) && (
                 <div
+                  role="button"
+                  tabIndex={0}
+                  data-clickable="true"
                   onClick={() => {
                     setDocTitle("");
                     setUploadFile(null);
                     setUploadModalOpen(true);
                   }}
-                  className="anim-in cursor-pointer group bg-background/15 border border-dashed border-border/30 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 hover:bg-background/30 hover:border-border/50 transition-all duration-200 min-h-[140px]"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setDocTitle("");
+                      setUploadFile(null);
+                      setUploadModalOpen(true);
+                    }
+                  }}
+                  className="anim-in event-interactive-row cursor-pointer group bg-background/15 border border-dashed border-border/30 rounded-2xl p-4 flex flex-col items-center justify-center gap-2 min-h-[140px] touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-muted/20 flex items-center justify-center group-hover:bg-muted/35 transition-colors">
-                    <Upload className="w-5 h-5 text-muted-foreground/40 group-hover:text-muted-foreground/60 transition-colors" />
+                  <div className="w-10 h-10 rounded-xl bg-muted/20 flex items-center justify-center [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-muted/35 transition-colors duration-150">
+                    <Upload className="w-5 h-5 text-muted-foreground/40 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-muted-foreground/60 transition-colors duration-150" />
                   </div>
                   <span className="text-xs text-muted-foreground/60 text-center font-medium">
                     {t("familyProfile.uploadDocument")}
@@ -1426,35 +1524,57 @@ const FamilyProfile1 = () => {
       </div>
 
       {/* ── Mobile bottom dock ─────────────────────────────────────────────── */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 p-4 bg-background/80 backdrop-blur-xl border-t border-border/15 flex items-center gap-3">
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 px-4 pt-3 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] bg-background/85 backdrop-blur-xl border-t border-border/15 flex items-center gap-3">
         <Button
-          className="flex-1 rounded-full h-12 font-semibold text-sm tracking-wide"
+          type="button"
+          variant="plain"
+          className="form-btn-primary flex-1 rounded-full h-11 font-semibold text-sm tracking-wide touch-manipulation"
           onClick={() => setShowRecordSupportModal(true)}
         >
           <Heart className="w-4 h-4 mr-2" />
           {t("familyProfile.recordSupport")}
         </Button>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" className="h-12 w-12 rounded-full border-border/25 bg-background/40 shrink-0">
+            <Button
+              type="button"
+              variant="plain"
+              size="icon"
+              aria-label="More family actions"
+              className="form-btn-cancel h-11 w-11 rounded-full shrink-0 touch-manipulation select-none focus:ring-0 focus-visible:ring-0"
+            >
               <MoreHorizontal className="w-4.5 h-4.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" side="top" className="w-48 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl mb-2">
-            {family.registrationStatus !== "verified" && (
-              <DropdownMenuItem onClick={handleVerify} className="py-3 gap-2 cursor-pointer">
-                <CheckCircle className="w-4 h-4 text-emerald-500" />
-                {t("familyProfile.verifyFamily")}
+          <DropdownMenuContent
+            align="end"
+            side="top"
+            sideOffset={8}
+            data-lenis-prevent
+            className="w-48 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl origin-[var(--radix-dropdown-menu-content-transform-origin)] duration-150"
+          >
+            {canEditRecord(family.createdBy) ? (
+              <>
+                {family.registrationStatus !== "verified" && (
+                  <DropdownMenuItem onClick={handleVerify} className="py-3 gap-2 cursor-pointer touch-manipulation">
+                    <CheckCircle className="w-4 h-4 text-emerald-500" />
+                    {t("familyProfile.verifyFamily")}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={goToEdit} className="py-3 gap-2 cursor-pointer touch-manipulation">
+                  <Edit className="w-4 h-4" />
+                  {t("familyProfile.editDetails")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={goToEditMembers} className="py-3 gap-2 cursor-pointer touch-manipulation">
+                  <Users className="w-4 h-4" />
+                  Manage Members
+                </DropdownMenuItem>
+              </>
+            ) : (
+              <DropdownMenuItem disabled className="py-3 gap-2">
+                No Edit Access
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem onClick={goToEdit} className="py-3 gap-2 cursor-pointer">
-              <Edit className="w-4 h-4" />
-              {t("familyProfile.editDetails")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={goToEditMembers} className="py-3 gap-2 cursor-pointer">
-              <Users className="w-4 h-4" />
-              Manage Members
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -1482,7 +1602,7 @@ const FamilyProfile1 = () => {
 
       {/* ── Upload Document Modal ────────────────────────────────────── */}
       <Dialog open={uploadModalOpen} onOpenChange={setUploadModalOpen}>
-        <DialogContent className="max-w-md rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
+        <DialogContent data-lenis-prevent className="max-w-md rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">
               {t("familyProfile.uploadNewDocument")}
@@ -1507,10 +1627,10 @@ const FamilyProfile1 = () => {
                     }
                   }
                 }}
-                className="rounded-xl border-border/25 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20"
+                className="rounded-xl border-border/25 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary [@media(hover:hover)_and_(pointer:fine)]:hover:file:bg-primary/20"
               />
               {uploadFile && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground tabular-nums">
                   Selected: {uploadFile.name} ({(uploadFile.size / 1024).toFixed(1)} KB)
                 </p>
               )}
@@ -1525,24 +1645,27 @@ const FamilyProfile1 = () => {
                 value={docTitle}
                 onChange={(e) => setDocTitle(e.target.value)}
                 placeholder={t("familyProfile.documentTitlePlaceholder")}
-                className="rounded-xl border-border/25"
+                className="h-11 sm:h-10 rounded-xl border-border/25 transition-[border-color,box-shadow] duration-150 ease-out"
               />
             </div>
           </div>
 
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-2">
             <Button
-              variant="outline"
+              type="button"
+              variant="plain"
               onClick={() => setUploadModalOpen(false)}
-              className="rounded-xl"
+              className="form-btn-cancel rounded-xl h-10 sm:h-9 px-4 text-sm font-medium touch-manipulation"
               disabled={uploadingDoc}
             >
               {t("common.cancel")}
             </Button>
             <Button
+              type="button"
+              variant="plain"
               onClick={handleUploadDocument}
               disabled={!uploadFile || uploadingDoc}
-              className="rounded-xl font-semibold"
+              className="form-btn-primary rounded-xl h-10 sm:h-9 px-4 text-sm font-semibold touch-manipulation"
             >
               {uploadingDoc ? (
                 <>
@@ -1562,18 +1685,18 @@ const FamilyProfile1 = () => {
 
       {/* ── Document Image Preview Lightbox ─────────────────────────── */}
       <Dialog open={!!previewDoc} onOpenChange={(open) => !open && setPreviewDoc(null)}>
-        <DialogContent className="max-w-4xl p-2 sm:p-4 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
-          <DialogHeader className="px-2 pt-2 pb-0 flex flex-row items-center justify-between">
+        <DialogContent data-lenis-prevent className="max-w-4xl p-2 sm:p-4 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
+          <DialogHeader className="px-2 pt-2 pb-0 flex flex-row items-center justify-between gap-2">
             <DialogTitle className="text-base font-semibold truncate max-w-[70%]">
               {previewDoc?.title || "Document Preview"}
             </DialogTitle>
             {previewDoc && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <a
                   href={resolveDocUrl(previewDoc.url)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border/20 bg-background/40"
+                  className="form-btn-cancel text-xs flex items-center gap-1 h-8 px-2.5 rounded-lg touch-manipulation"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   {t("familyProfile.openInNewTab")}
@@ -1581,7 +1704,7 @@ const FamilyProfile1 = () => {
                 <a
                   href={resolveDocUrl(previewDoc.url)}
                   download
-                  className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border/20 bg-background/40"
+                  className="form-btn-cancel text-xs flex items-center gap-1 h-8 px-2.5 rounded-lg touch-manipulation"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {t("familyProfile.downloadDocument")}
@@ -1589,7 +1712,7 @@ const FamilyProfile1 = () => {
               </div>
             )}
           </DialogHeader>
-          <div className="flex items-center justify-center p-2 max-h-[75vh] overflow-auto">
+          <div data-lenis-prevent className="flex items-center justify-center p-2 max-h-[75vh] overflow-auto">
             {previewDoc && (
               <img
                 src={resolveDocUrl(previewDoc.url)}
@@ -1612,14 +1735,17 @@ const FamilyProfile1 = () => {
               {t("familyProfile.deleteDocWarning")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingDoc} className="rounded-xl">
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel
+              disabled={deletingDoc}
+              className="form-btn-cancel rounded-xl border border-border text-foreground hover:bg-muted hover:text-foreground touch-manipulation mt-0"
+            >
               {t("common.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDeleteDocument}
               disabled={deletingDoc}
-              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="form-btn-destructive rounded-xl border-0 touch-manipulation"
             >
               {deletingDoc ? (
                 <>
@@ -1647,7 +1773,7 @@ const FamilyProfile1 = () => {
             : false
         }
         onSave={handleSaveMember}
-        canEdit={canEditRecord}
+        canEdit={canEditRecord(family.createdBy)}
       />
     </div>
   );

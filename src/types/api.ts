@@ -94,6 +94,7 @@ export interface Family {
   familyName: string;
   headBeneficiaryId?: string;
   familyHead?: string;
+  email?: string;
   primaryPhone?: string;
   secondaryPhone?: string;
   address?: string;
@@ -121,11 +122,14 @@ export interface Family {
   isActive: boolean;
   isVerified: boolean;
   registrationStatus?: "incomplete" | "pending" | "verified" | "rejected";
+  registrationType?: string;
+  registrationCompleted?: boolean;
   // Classification(s) when verified: orphan, disabled_disease, old_age, single_mother
   familyClassification?: string[];
   verifiedBy?: string;
   verifiedAt?: string;
   registeredBy?: string;
+  createdBy?: string | null;
   lastSupportedAt?: string;
   notes?: string;
   createdAt: string;
@@ -149,6 +153,7 @@ export interface Beneficiary {
   gender?: string;
   dateOfBirth?: string;
   age?: number;
+  ageGroup?: "child" | "teen" | "adult" | string;
   beneficiaryType: string; // 'adult' or 'child'
   isOrphan: boolean;
   orphanType?: string; // 'none', 'father', 'mother', 'both'
@@ -337,6 +342,7 @@ export interface RecurringDonation {
 
 // Support History types
 export interface SupportHistory {
+  _id?: string;
   id: string;
   eventId?: string;
   familyId?: string;
@@ -428,12 +434,23 @@ export interface DonationTrend {
   average: number;
 }
 
+// export interface DashboardTrendPoint {
+//   label: string | Date;
+//   date?: string;
+//   amount: number;
+//   monetary: number;
+//   inKind: number;
+// }
+
 export interface DashboardTrendPoint {
-  label: string | Date;
+  name?: string;
+  label?: string | Date;
   date?: string;
+  startDate?: string;
   amount: number;
   monetary: number;
   inKind: number;
+  total?: number;
 }
 
 export interface UrgentFamily {
@@ -460,6 +477,9 @@ export interface TopDonor {
   count?: number;
   donationCount?: number;
   lastDonation?: string | null;
+  lastThankedAt?: string | null;
+  firstDonatedAt?: string | null;
+  badges?: { name: string; earnedAt: string }[];
   avatar?: string;
   donorType?: string;
 }
@@ -473,7 +493,8 @@ export interface RecentActivity {
   metadata?: any;
 }
 
-export type DashboardAnalyticsRange = "week" | "month" | "year";
+// export type DashboardAnalyticsRange = "week" | "month" | "year";
+export type DashboardAnalyticsRange = "month" | "3m" | "6m" | "1y";
 
 export interface DashboardAnalyticsResponse {
   analytics: any;
@@ -603,6 +624,8 @@ export interface HeroStats {
 
 // Admin & RBAC types
 export interface AdminUser extends User {
+  _id: string;
+  name?: string;
   lastLoginAt?: string;
   createdAt: string;
   updatedAt: string;

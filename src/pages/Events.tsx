@@ -1,23 +1,44 @@
-// import { useEffect, useMemo, useRef, useState } from "react";
+// // ═══════════════════════════════════════════════════════════════════════════
+// // Events.tsx — Community Assemblies & Direct Relief Operations
+// // ───────────────────────────────────────────────────────────────────────────
+// import React, { useEffect, useMemo, useRef, useState } from "react";
 // import { useTranslation } from "react-i18next";
 // import { useQuery } from "@tanstack/react-query";
-// // import { Calendar, Clock, MapPin, Users, ImageOff } from "lucide-react";
-// import Navbar from "@/components/landing/Navbar";
-// import Footer from "@/components/landing/Footer1";
-// import PageHero from "@/components/landing/PageHero";
-// import { Button } from "@/components/ui/button";
-// import { Skeleton } from "@/components/ui/skeleton";
-// import { useScrollReveal } from "@/hooks/useScrollReveal";
-// import { eventApi } from "@/services/api.service";
+// import { Link } from "react-router-dom";
+// import { useGSAP } from "@gsap/react";
 // import gsap from "gsap";
-// import type { Event } from "@/types/api";
-// // import { Calendar, Clock, MapPin, Users, ImageOff, Check, UtensilsCrossed, Stethoscope, Briefcase, LayoutGrid } from "lucide-react";
-
+// import { ScrollTrigger } from "gsap/ScrollTrigger";
 // import {
-//   Calendar, Clock, MapPin, Users, ImageOff, Check,
-//   UtensilsCrossed, Stethoscope, Briefcase, LayoutGrid,
-//   Package, HandCoins, Megaphone, Sparkles,
+//   Compass,
+//   Calendar,
+//   Clock,
+//   MapPin,
+//   Users,
+//   Check,
+//   ArrowUpRight,
+//   CheckCircle2,
+//   Sparkles,
+//   UtensilsCrossed,
+//   Stethoscope,
+//   Briefcase,
+//   LayoutGrid,
+//   Package,
+//   HandCoins,
+//   Megaphone,
 // } from "lucide-react";
+// import {
+//   EDITORIAL_ASSETS,
+//   EditorialImage,
+//   EditorialFilmFilter,
+//   BotanicalBranchSVG,
+//   HighlandSunSVG,
+//   ClayVesselSVG,
+//   TibebEmblem,
+// } from "@/components/ui/EditorialMedia";
+// import { eventApi } from "@/services/api.service";
+// import type { Event } from "@/types/api";
+
+// gsap.registerPlugin(ScrollTrigger);
 
 // type FilterCategory =
 //   | "All Events"
@@ -40,192 +61,163 @@
 //   "Other",
 // ];
 
-// const FILTER_META: Record
+// const FILTER_META: Record<
 //   FilterCategory,
-//   { icon: typeof LayoutGrid; activeClass: string; idleClass: string }
+//   {
+//     icon: React.ComponentType<{ className?: string }>;
+//     amharic: string;
+//     activeClass: string;
+//     idleClass: string;
+//   }
 // > = {
 //   "All Events": {
 //     icon: LayoutGrid,
-//     activeClass: "bg-foreground text-background border-foreground",
-//     idleClass: "bg-card text-foreground/70 border-border hover:border-foreground/40 hover:text-foreground",
+//     amharic: "ሁሉም",
+//     activeClass: "bg-primary text-primary-foreground border-primary shadow-glow",
+//     idleClass:
+//       "bg-card/70 text-muted-foreground border-border/80 hover:border-primary/40 hover:text-foreground",
 //   },
 //   "Food Aid": {
 //     icon: UtensilsCrossed,
-//     activeClass: "bg-emerald-600 text-white border-emerald-600",
-//     idleClass: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-400 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800",
+//     amharic: "የምግብ ድጋፍ",
+//     activeClass: "bg-emerald-600 text-white border-emerald-500 shadow-glow",
+//     idleClass:
+//       "bg-emerald-950/20 text-emerald-400 border-emerald-900/60 hover:border-emerald-500/50",
 //   },
 //   Medical: {
 //     icon: Stethoscope,
-//     activeClass: "bg-red-600 text-white border-red-600",
-//     idleClass: "bg-red-50 text-red-700 border-red-200 hover:border-red-400 dark:bg-red-950/30 dark:text-red-400 dark:border-red-800",
+//     amharic: "የህክምና",
+//     activeClass: "bg-red-600 text-white border-red-500 shadow-glow",
+//     idleClass:
+//       "bg-red-950/20 text-red-400 border-red-900/60 hover:border-red-500/50",
 //   },
 //   "Job Support": {
 //     icon: Briefcase,
-//     activeClass: "bg-blue-600 text-white border-blue-600",
-//     idleClass: "bg-blue-50 text-blue-700 border-blue-200 hover:border-blue-400 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800",
+//     amharic: "የስራ ዕድል",
+//     activeClass: "bg-blue-600 text-white border-blue-500 shadow-glow",
+//     idleClass:
+//       "bg-blue-950/20 text-blue-400 border-blue-900/60 hover:border-blue-500/50",
 //   },
 //   Distribution: {
 //     icon: Package,
-//     activeClass: "bg-teal-600 text-white border-teal-600",
-//     idleClass: "bg-teal-50 text-teal-700 border-teal-200 hover:border-teal-400 dark:bg-teal-950/30 dark:text-teal-400 dark:border-teal-800",
+//     amharic: "ስርጭት",
+//     activeClass: "bg-teal-600 text-white border-teal-500 shadow-glow",
+//     idleClass:
+//       "bg-teal-950/20 text-teal-400 border-teal-900/60 hover:border-teal-500/50",
 //   },
 //   Fundraising: {
 //     icon: HandCoins,
-//     activeClass: "bg-amber-600 text-white border-amber-600",
-//     idleClass: "bg-amber-50 text-amber-700 border-amber-200 hover:border-amber-400 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800",
+//     amharic: "የገቢ ማሰባሰቢያ",
+//     activeClass: "bg-amber-600 text-white border-amber-500 shadow-glow",
+//     idleClass:
+//       "bg-amber-950/20 text-amber-400 border-amber-900/60 hover:border-amber-500/50",
 //   },
 //   Awareness: {
 //     icon: Megaphone,
-//     activeClass: "bg-violet-600 text-white border-violet-600",
-//     idleClass: "bg-violet-50 text-violet-700 border-violet-200 hover:border-violet-400 dark:bg-violet-950/30 dark:text-violet-400 dark:border-violet-800",
+//     amharic: "ግንዛቤ ማስጨበጥ",
+//     activeClass: "bg-violet-600 text-white border-violet-500 shadow-glow",
+//     idleClass:
+//       "bg-violet-950/20 text-violet-400 border-violet-900/60 hover:border-violet-500/50",
 //   },
 //   Other: {
 //     icon: Sparkles,
-//     activeClass: "bg-gray-600 text-white border-gray-600",
-//     idleClass: "bg-gray-50 text-gray-600 border-gray-200 hover:border-gray-400 dark:bg-gray-800/30 dark:text-gray-400 dark:border-gray-700",
+//     amharic: "ልዩ ዝግጅት",
+//     activeClass: "bg-accent text-accent-foreground border-accent shadow-glow",
+//     idleClass:
+//       "bg-card/70 text-muted-foreground border-border/80 hover:border-accent/40",
 //   },
 // };
-
-// // const EVENT_TYPE_LABELS: Record<string, string> = {
-// //   food_package: "Food Aid",
-// //   medical_aid: "Medical",
-// //   job_opportunity: "Job Support",
-// //   distribution: "Distribution",
-// //   fundraising: "Fundraising",
-// //   awareness: "Awareness",
-// //   other: "Other",
-// // };
-
-// // type FilterCategory = "All Events" | "Food Aid" | "Medical" | "Job Support";
-
-// // const FILTERS: FilterCategory[] = ["All Events", "Food Aid", "Medical", "Job Support"];
-
-// // const DEMO_EVENTS: Event[] = [
-// //   {
-// //     _id: "demo-food-1",
-// //     title: "Monthly Food Package Distribution",
-// //     description: "Monthly distribution of nutritious food packages to registered families in need across the community.",
-// //     eventType: "food_package",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 7 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 7 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 7 * 86400000 + 4 * 3600000).toISOString(),
-// //     location: "Addis Ababa Community Center",
-// //     participantCount: 120,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1593113598332-cd288d649433?w=700&auto=format&fit=crop&q=80",
-// //   },
-// //   {
-// //     _id: "demo-food-2",
-// //     title: "Emergency Food Aid Distribution",
-// //     description: "Emergency food packages for families affected by recent economic hardships in the Merkato area.",
-// //     eventType: "food_package",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 14 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 14 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 14 * 86400000 + 4 * 3600000).toISOString(),
-// //     location: "Merkato Market Area",
-// //     participantCount: 200,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1593113646773-028c64a8f1b8?w=700&auto=format&fit=crop&q=80",
-// //   },
-// //   {
-// //     _id: "demo-medical-1",
-// //     title: "Free Medical Checkup Camp",
-// //     description: "Free medical checkups including basic tests, consultations, and medicine distribution for all ages.",
-// //     eventType: "medical_aid",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 10 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 10 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 10 * 86400000 + 7 * 3600000).toISOString(),
-// //     location: "St. Paul's Hospital",
-// //     participantCount: 85,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1612277795421-9bc7706a4a34?w=700&auto=format&fit=crop&q=80",
-// //   },
-// //   {
-// //     _id: "demo-medical-2",
-// //     title: "Children's Health Day",
-// //     description: "Pediatric health check-ups, vaccinations, and nutrition counseling for children under 10.",
-// //     eventType: "medical_aid",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 21 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 21 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 21 * 86400000 + 5 * 3600000).toISOString(),
-// //     location: "Yekatit 12 Hospital",
-// //     participantCount: 150,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1576765608866-5b51046452be?w=700&auto=format&fit=crop&q=80",
-// //   },
-// //   {
-// //     _id: "demo-job-1",
-// //     title: "Job Skills Workshop",
-// //     description: "Workshop teaching essential job skills including resume writing, interview techniques, and vocational training.",
-// //     eventType: "job_opportunity",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 17 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 17 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 17 * 86400000 + 4 * 3600000).toISOString(),
-// //     location: "Amana Education Center",
-// //     participantCount: 45,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=700&auto=format&fit=crop&q=80",
-// //   },
-// //   {
-// //     _id: "demo-job-2",
-// //     title: "Career Counseling & Mentorship",
-// //     description: "One-on-one career counseling and mentorship sessions with industry professionals to guide job seekers.",
-// //     eventType: "job_opportunity",
-// //     status: "upcoming",
-// //     isActive: true,
-// //     eventDate: new Date(Date.now() + 24 * 86400000).toISOString(),
-// //     startDate: new Date(Date.now() + 24 * 86400000).toISOString(),
-// //     endDate: new Date(Date.now() + 24 * 86400000 + 3 * 3600000).toISOString(),
-// //     location: "Amana Career Center",
-// //     participantCount: 60,
-// //     collectedAmount: 0,
-// //     createdAt: new Date().toISOString(),
-// //     imageUrls: "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=700&auto=format&fit=crop&q=80",
-// //   },
-// // ];
 
 // const API_CATEGORY_MAP: Record<string, FilterCategory> = {
 //   food_package: "Food Aid",
 //   medical_aid: "Medical",
 //   job_opportunity: "Job Support",
+//   distribution: "Distribution",
+//   fundraising: "Fundraising",
+//   awareness: "Awareness",
+//   other: "Other",
 // };
 
-// function getCategory(eventType: string): FilterCategory {
-//   return API_CATEGORY_MAP[eventType] ?? "All Events";
-// }
+// const DEMO_EVENTS: Event[] = [
+//   {
+//     _id: "demo-food-1",
+//     title: "Kirkos Neighborhood Direct Grain Basket Assembly",
+//     description:
+//       "Direct municipal food parcel mobilization delivering teff, wheat, oil, and lentils to 120 verified elderly households and single mothers in Kirkos Sub-City.",
+//     eventType: "food_package",
+//     status: "upcoming",
+//     isActive: true,
+//     eventDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+//     startDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+//     endDate: new Date(Date.now() + 7 * 86400000 + 4 * 3600000).toISOString(),
+//     location: "Kirkos Sub-City, Woreda 03 Center, Addis Ababa",
+//     participantCount: 120,
+//     collectedAmount: 145000,
+//     createdAt: new Date().toISOString(),
+//     imageUrls: EDITORIAL_ASSETS.hero.secondaryDetail,
+//   },
+//   {
+//     _id: "demo-medical-1",
+//     title: "Highland Pediatric Health Screening & Surgical Referral",
+//     description:
+//       "Free specialized pediatric cardiovascular examinations, congenital screening, and vital medicine distribution conducted by volunteer surgeons and nurses.",
+//     eventType: "medical_aid",
+//     status: "upcoming",
+//     isActive: true,
+//     eventDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+//     startDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+//     endDate: new Date(Date.now() + 12 * 86400000 + 6 * 3600000).toISOString(),
+//     location: "Yekatit 12 Hospital Outreach Pavilion, Addis Ababa",
+//     participantCount: 180,
+//     collectedAmount: 220000,
+//     createdAt: new Date().toISOString(),
+//     imageUrls: EDITORIAL_ASSETS.whoWeServe.disability,
+//   },
+//   {
+//     _id: "demo-food-2",
+//     title: "Merkato Emergency Winter Nutrition & Blanket Relief",
+//     description:
+//       "Emergency high-calorie nutrient packs, warm wool blankets, and hygienic stewardship baskets distributed directly to unhoused families near the central market.",
+//     eventType: "food_package",
+//     status: "upcoming",
+//     isActive: true,
+//     eventDate: new Date(Date.now() + 16 * 86400000).toISOString(),
+//     startDate: new Date(Date.now() + 16 * 86400000).toISOString(),
+//     endDate: new Date(Date.now() + 16 * 86400000 + 4 * 3600000).toISOString(),
+//     location: "Merkato Community Hall, Addis Ababa",
+//     participantCount: 200,
+//     collectedAmount: 180000,
+//     createdAt: new Date().toISOString(),
+//     imageUrls: EDITORIAL_ASSETS.navChapters[1],
+//   },
+//   {
+//     _id: "demo-job-1",
+//     title: "Household Artisan & Loom Weaving Apprenticeship",
+//     description:
+//       "Vocational stewardship workshop providing weaving looms, raw cotton fibers, and merchant bookkeeping skills to single mothers seeking economic independence.",
+//     eventType: "job_opportunity",
+//     status: "upcoming",
+//     isActive: true,
+//     eventDate: new Date(Date.now() + 21 * 86400000).toISOString(),
+//     startDate: new Date(Date.now() + 21 * 86400000).toISOString(),
+//     endDate: new Date(Date.now() + 21 * 86400000 + 5 * 3600000).toISOString(),
+//     location: "Amana Craft Guild, Shiromeda, Addis Ababa",
+//     participantCount: 65,
+//     collectedAmount: 95000,
+//     createdAt: new Date().toISOString(),
+//     imageUrls: EDITORIAL_ASSETS.whoWeServe.singleMother,
+//   },
+// ];
 
-// function getCategoryColor(eventType: string) {
-//   const colors: Record<string, string> = {
-//     food_package: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800",
-//     medical_aid: "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/30 dark:text-red-400 dark:border-red-800",
-//     job_opportunity: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800",
-//     distribution: "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/30 dark:text-teal-400 dark:border-teal-800",
-//     fundraising: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800",
-//     awareness: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/30 dark:text-violet-400 dark:border-violet-800",
-//     other: "bg-gray-50 text-gray-600 border-gray-200 dark:bg-gray-800/30 dark:text-gray-400 dark:border-gray-700",
-//   };
-//   return colors[eventType] || colors.other;
+// function getCategory(eventType: string): FilterCategory {
+//   return API_CATEGORY_MAP[eventType] ?? "Other";
 // }
 
 // function formatDate(dateStr?: string) {
 //   if (!dateStr) return { day: "--", month: "", full: "Date TBD", time: "" };
 //   const d = new Date(dateStr);
-//   if (isNaN(d.getTime())) return { day: "--", month: "", full: "Date TBD", time: "" };
+//   if (isNaN(d.getTime()))
+//     return { day: "--", month: "", full: "Date TBD", time: "" };
 //   return {
 //     day: d.getDate().toString().padStart(2, "0"),
 //     month: d.toLocaleString("en-US", { month: "short" }),
@@ -244,365 +236,495 @@
 //   const end = formatDate(endDate);
 //   if (!start.time) return "";
 //   if (end.time && endDate !== startDate) {
-//     return `${start.time} - ${end.time}`;
+//     return `${start.time} – ${end.time}`;
 //   }
 //   return start.time;
-// }
-
-// function formatAttendees(count?: number): string {
-//   if (count === undefined || count === null) return "";
-//   return `${count} Expected Attendees`;
-// }
-
-// function getImageUrl(event: Event): string | null {
-//   if (event.imageUrls) {
-//     const urls = event.imageUrls.split(",").map((u) => u.trim()).filter(Boolean);
-//     if (urls.length > 0) return urls[0];
-//   }
-//   return null;
 // }
 
 // export default function Events() {
 //   const { t } = useTranslation();
 //   const [filter, setFilter] = useState<FilterCategory>("All Events");
-//   const sectionRef = useRef<HTMLElement>(null);
-//   // const tabRefs = useRef<Partial<Record<FilterCategory, HTMLButtonElement>>>({});
-//   // const tabsRowRef = useRef<HTMLDivElement>(null);
-//   // const indicatorRef = useRef<HTMLDivElement>(null);
-//   // const isFirstRun = useRef(true);
+//   const pageRef = useRef<HTMLElement>(null);
+//   const gridRef = useRef<HTMLDivElement>(null);
 
-//   useScrollReveal(sectionRef, [filter]);
+//   // Live Addis Ababa Telemetry Clock
+//   const [eatTime, setEatTime] = useState("");
+//   useEffect(() => {
+//     const updateTime = () => {
+//       const now = new Date();
+//       setEatTime(
+//         now.toLocaleTimeString("en-US", {
+//           timeZone: "Africa/Addis_Ababa",
+//           hour12: false,
+//           hour: "2-digit",
+//           minute: "2-digit",
+//           second: "2-digit",
+//         })
+//       );
+//     };
+//     updateTime();
+//     const interval = setInterval(updateTime, 1000);
+//     return () => clearInterval(interval);
+//   }, []);
 
-//   // const { data, isLoading, error } = useQuery({
-//   //   queryKey: ["public-events"],
-//   //   queryFn: async () => {
-//   //     const response = await eventApi.getAll({ limit: 50 });
-//   //     console.log(response.data)
-//   //     return response.data;
-//   //   },
-//   //   staleTime: 5 * 60 * 1000,
-//   //   gcTime: 30 * 60 * 1000,
-//   // });
 //   const { data, isLoading, error } = useQuery({
-//       queryKey: ['events'],
-//       queryFn: async () => {
-//         const params: any = { page: 1, limit: 10 };
-//          params.status = 'ongoing';
-        
+//     queryKey: ["events"],
+//     queryFn: async () => {
+//       const params: any = { page: 1, limit: 12, status: "ongoing" };
+//       try {
 //         const response = await eventApi.getAll(params);
-//         console.log(response.data)
-//         return response?.data[0];
-//       },
-//       staleTime: 5 * 60 * 1000,
-//       gcTime: 30 * 60 * 1000,
-//       refetchOnWindowFocus: false,
+//         return response?.data?.[0] ?? response?.data;
+//       } catch (err) {
+//         console.warn("Event API query fallback to demo data:", err);
+//         return null;
+//       }
+//     },
+//     staleTime: 5 * 60 * 1000,
+//     gcTime: 30 * 60 * 1000,
+//     refetchOnWindowFocus: false,
 //   });
 
 //   const raw = data;
 //   const paginated = Array.isArray(raw) ? raw[0] : raw;
 
-//   const allEvents: Event[] = useMemo(
+//   const allEvents: Event[] = useMemo(() => {
+//     const apiEvents = (paginated?.data ?? []).filter(
+//       (e: Event) =>
+//         e.isActive !== false && ["upcoming", "ongoing"].includes(e.status)
+//     );
+//     return apiEvents.length > 0 ? apiEvents : DEMO_EVENTS;
+//   }, [paginated]);
+
+//   const sortedEvents = useMemo(() => {
+//     return [...allEvents].sort((a, b) => {
+//       const dateA = new Date(
+//         a.eventDate || a.startDate || a.createdAt
+//       ).getTime();
+//       const dateB = new Date(
+//         b.eventDate || b.startDate || b.createdAt
+//       ).getTime();
+//       return dateA - dateB;
+//     });
+//   }, [allEvents]);
+
+//   const filtered = useMemo(() => {
+//     return filter === "All Events"
+//       ? sortedEvents
+//       : sortedEvents.filter((e) => getCategory(e.eventType) === filter);
+//   }, [sortedEvents, filter]);
+
+//   // GSAP Entrance Choreography
+//   useGSAP(
 //     () => {
-//       const apiEvents = (paginated?.data ?? []).filter(
-//         (e: Event) => e.isActive !== false && ["upcoming", "ongoing"].includes(e.status)
+//       if (!gridRef.current) return;
+//       const reduced =
+//         typeof window !== "undefined" &&
+//         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+//       const cards = gridRef.current.querySelectorAll(".event-dossier-card");
+//       if (cards.length === 0) return;
+
+//       if (reduced) {
+//         gsap.set(cards, { opacity: 1, y: 0 });
+//         return;
+//       }
+
+//       gsap.fromTo(
+//         cards,
+//         { opacity: 0, y: 28, scale: 0.98 },
+//         {
+//           opacity: 1,
+//           y: 0,
+//           scale: 1,
+//           duration: 0.65,
+//           stagger: 0.08,
+//           ease: "power2.out",
+//           scrollTrigger: {
+//             trigger: gridRef.current,
+//             start: "top 85%",
+//             once: true,
+//           },
+//         }
 //       );
-//       return apiEvents.length > 0 ? apiEvents : DEMO_EVENTS;
 //     },
-//     [paginated]
+//     { scope: pageRef, dependencies: [filtered] }
 //   );
-
-//   const sortedEvents = useMemo(
-//     () =>
-//       [...allEvents].sort((a, b) => {
-//         const dateA = new Date(a.eventDate || a.startDate || a.createdAt).getTime();
-//         const dateB = new Date(b.eventDate || b.startDate || b.createdAt).getTime();
-//         return dateA - dateB;
-//       }),
-//     [allEvents]
-//   );
-
-//   const filtered = useMemo(
-//     () =>
-//       filter === "All Events"
-//         ? sortedEvents
-//         : sortedEvents.filter((e) => getCategory(e.eventType) === filter),
-//     [sortedEvents, filter]
-//   );
-
-//   useEffect(() => {
-//     const btn = tabRefs.current[filter];
-//     const row = tabsRowRef.current;
-//     const indicator = indicatorRef.current;
-//     if (!btn || !row || !indicator) return;
-
-//     const rowRect = row.getBoundingClientRect();
-//     const btnRect = btn.getBoundingClientRect();
-//     const x = btnRect.left - rowRect.left;
-//     const width = btnRect.width;
-
-//     if (isFirstRun.current) {
-//       gsap.set(indicator, { x, width });
-//       isFirstRun.current = false;
-//     } else {
-//       gsap.to(indicator, { x, width, duration: 0.45, ease: "power3.out" });
-//     }
-//   }, [filter]);
-
-//   if (isLoading) {
-//     return (
-//       <>
-//         <main>
-//           <PageHero
-//             title={t("events.title", "Our Events")}
-//             description={t("events.description", "Browse our upcoming charity events and join us in making a difference in our community.")}
-//             // titleReveal={false}
-//             // descReveal={false}
-//           />
-//           <section className="py-10 sm:py-14 lg:py-16">
-//             <div className="container mx-auto px-4 sm:px-6">
-//               <div className="flex justify-center mb-8 sm:mb-10">
-//                 <div className="flex gap-2 bg-secondary/40 rounded-full p-1">
-//                   {[1, 2, 3, 4].map((i) => (
-//                     <Skeleton key={i} className="h-10 w-24 rounded-full" />
-//                   ))}
-//                 </div>
-//               </div>
-//               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-//                 {[1, 2, 3, 4].map((i) => (
-//                   <div key={i} className="rounded-2xl border border-border shadow-sm overflow-hidden">
-//                     <Skeleton className="aspect-[16/9] w-full rounded-none" />
-//                     <div className="p-5 sm:p-6 space-y-3">
-//                       <Skeleton className="h-6 w-3/4" />
-//                       <Skeleton className="h-4 w-1/3" />
-//                       <Skeleton className="h-4 w-full" />
-//                       <Skeleton className="h-4 w-5/6" />
-//                       <div className="space-y-2 pt-2">
-//                         <Skeleton className="h-4 w-1/2" />
-//                         <Skeleton className="h-4 w-2/3" />
-//                         <Skeleton className="h-4 w-1/2" />
-//                       </div>
-//                       <Skeleton className="h-11 w-full rounded-xl mt-4" />
-//                     </div>
-//                   </div>
-//                 ))}
-//               </div>
-//             </div>
-//           </section>
-//         </main>
-//       </>
-//     );
-//   }
-
-//   if (error) {
-//     return (
-//       <>
-//         <main>
-//           <PageHero
-//             title={t("events.title", "Our Events")}
-//             description={t("events.description", "Browse our upcoming charity events and join us in making a difference in our community.")}
-//             titleReveal={false}
-//             descReveal={false}
-//           />
-//           <section className="py-10 sm:py-14 lg:py-16">
-//             <div className="container mx-auto px-4 sm:px-6 text-center">
-//               <p className="text-lg text-muted-foreground mb-4">
-//                 {t("events.error", "Unable to load events. Please try again later.")}
-//               </p>
-//               <Button onClick={() => window.location.reload()}>
-//                 {t("events.retry", "Retry")}
-//               </Button>
-//             </div>
-//           </section>
-//         </main>
-//       </>
-//     );
-//   }
 
 //   return (
-//     <>
-//       {/* <Navbar /> */}
-//       <main>
-//           <PageHero
-//             title={t("events.title", "Our Events")}
-//             description={t("events.description", "Browse our upcoming charity events and join us in making a difference in our community.")}
-//             titleReveal={false}
-//             descReveal={false}
-//           />
+//     <div className="landing-theme min-h-screen bg-background text-foreground relative selection:bg-primary/20 selection:text-primary">
+//       <EditorialFilmFilter />
 
-//         <section ref={sectionRef} className="py-10 sm:py-14 lg:py-16">
-//           <div className="container mx-auto px-4 sm:px-6">
-//             {/* <div className="mb-8 sm:mb-10 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-4 sm:mx-0 px-4 sm:px-0">
-//               <div
-//                 ref={tabsRowRef}
-//                 className="relative flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-1 sm:gap-2 bg-secondary/20 rounded-full p-1 w-max sm:mx-auto"
-//               >
-//                 <div
-//                   ref={indicatorRef}
-//                   className="absolute top-1 bottom-1 left-0 rounded-full bg-card shadow-sm"
-//                   style={{ width: 0 }}
-//                 />
-//                 {FILTERS.map((f) => (
-//                   <button
-//                     key={f}
-//                     ref={(el) => {
-//                       if (el) tabRefs.current[f] = el;
-//                     }}
-//                     onClick={() => setFilter(f)}
-//                     className={`relative z-10 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors ${
-//                       filter === f ? "text-primary" : "text-muted-foreground hover:text-primary"
-//                     }`}
-//                   >
-//                     {t(`events.filter.${f}`, f)}
-//                   </button>
-//                 ))}
-//               </div>
-//             </div> */}
+//       <main ref={pageRef} className="relative z-10 pt-24 sm:pt-28 pb-20 sm:pb-28">
+//         {/* Subtle Ambient Glows */}
+//         <div
+//           aria-hidden="true"
+//           className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[420px] opacity-35 dark:opacity-25"
+//           style={{
+//             background:
+//               "radial-gradient(ellipse 65% 50% at 50% 20%, hsl(var(--primary) / 0.15), transparent 70%)",
+//           }}
+//         />
 
-//             <div className="mb-10 sm:mb-12">
-//   <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/60 mb-3">
-//     {t("events.filterLabel", "Browse by category")}
-//   </p>
-//   <div className="overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-4 sm:mx-0 px-4 sm:px-0">
-//     <div className="flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-2 sm:gap-2.5 w-max sm:mx-auto sm:w-auto">
-//       {FILTERS.map((f) => {
-//         const meta = FILTER_META[f];
-//         const Icon = meta.icon;
-//         const isActive = filter === f;
-//         return (
-//           <button
-//             key={f}
-//             onClick={() => setFilter(f)}
-//             aria-pressed={isActive}
-//             className={`group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-all duration-300 ease-out ${
-//               isActive ? `${meta.activeClass} shadow-sm scale-[1.03]` : `${meta.idleClass} scale-100`
-//             }`}
-//           >
-//             <Icon
-//               className={`w-3.5 h-3.5 transition-opacity ${isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-//             />
-//             <span>{t(`events.filter.${f}`, f)}</span>
-//             <span
-//               className={`ml-0.5 flex items-center justify-center transition-all duration-300 ${
-//                 isActive ? "w-3.5 opacity-100" : "w-0 opacity-0"
-//               } overflow-hidden`}
-//             >
-//               <Check className="w-3 h-3" strokeWidth={3} />
-//             </span>
-//           </button>
-//         );
-//       })}
-//     </div>
-//   </div>
-// </div>
+//         <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+//           {/* ── Top Municipal Telemetry & Archival Kicker ────────────────── */}
+//           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 mb-8 border-b border-border/70 text-xs font-mono uppercase tracking-[0.2em] text-muted-foreground">
+//             <div className="flex items-center gap-2.5 text-primary font-semibold">
+//               <Compass
+//                 className="w-3.5 h-3.5 animate-spin"
+//                 style={{ animationDuration: "20s" }}
+//               />
+//               <span>02 /</span>
+//               <span className="text-foreground tracking-[0.22em]">
+//                 FIELD OPERATIONS · የማህበረሰብ ዝግጅቶች
+//               </span>
+//             </div>
 
-//             {filtered.length === 0 ? (
-//               <p className="text-center text-muted-foreground py-20">
-//                 {t("events.empty", "No events match this category.")}
-//               </p>
-//             ) : (
-//               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-//                 {filtered.map((event, i) => {
-//                   const imgUrl = getImageUrl(event);
+//             <div className="flex items-center gap-4 text-[11px] tabular-nums">
+//               <span className="hidden sm:inline-flex items-center gap-1.5 text-muted-foreground">
+//                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+//                 <span>ADDIS ABABA 09°01'N 38°44'E</span>
+//               </span>
+//               <span className="px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-primary font-medium">
+//                 UTC+3 {eatTime || "12:00:00"}
+//               </span>
+//             </div>
+//           </div>
+
+//           {/* ── Monumental Editorial Header ─────────────────────────────── */}
+//           <div className="max-w-4xl mb-12 sm:mb-16">
+//             <h1 className="font-display font-black tracking-[-0.03em] leading-[0.98] text-[clamp(2.25rem,5.2vw,4.5rem)] text-foreground mb-6">
+//               {t("events.title", "Community Assemblies & Direct Relief Operations")}
+//             </h1>
+//             <p className="font-serif italic text-lg sm:text-xl text-foreground/80 leading-relaxed max-w-2xl">
+//               {t(
+//                 "events.subtitle",
+//                 "Verifiable humanitarian deployments across Addis Ababa and regional highland provinces. Every assembly is organized alongside community elders, delivering direct nutrition, surgical care, and dignity-first family grants without intermediaries."
+//               )}
+//             </p>
+//           </div>
+
+//           {/* ── Tactile Category Ledger / Filter Capsules ────────────────── */}
+//           <div className="mb-12 sm:mb-16">
+//             <div className="flex items-center justify-between mb-4">
+//               <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted-foreground">
+//                 DISPATCH FILTER // {filtered.length} ACTIVE OPERATIONAL RECORDS
+//               </span>
+//               <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-primary hidden sm:inline">
+//                 AGENCY REG. NO. 4182
+//               </span>
+//             </div>
+
+//             <div className="p-2 sm:p-2.5 rounded-2xl bg-card/60 backdrop-blur-xl border border-white/[0.08] shadow-sm">
+//               <div className="flex flex-wrap gap-2 sm:gap-2.5">
+//                 {FILTERS.map((cat) => {
+//                   const meta = FILTER_META[cat];
+//                   const Icon = meta.icon;
+//                   const isActive = filter === cat;
+//                   const count =
+//                     cat === "All Events"
+//                       ? sortedEvents.length
+//                       : sortedEvents.filter(
+//                           (e) => getCategory(e.eventType) === cat
+//                         ).length;
+
 //                   return (
-//                     <article
-//                       key={event._id}
-//                       data-reveal="up"
-//                       data-reveal-delay={String((i % 2) * 0.1)}
-//                       className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex flex-col"
+//                     <button
+//                       key={cat}
+//                       type="button"
+//                       onClick={() => setFilter(cat)}
+//                       aria-pressed={isActive}
+//                       className={`group inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-mono uppercase tracking-[0.14em] transition-all duration-200 active:scale-[0.97] ${
+//                         isActive ? meta.activeClass : meta.idleClass
+//                       }`}
 //                     >
-//                       <div className="aspect-[16/9] bg-muted relative">
-//                         <div className="absolute inset-0 flex items-center justify-center">
-//                           <ImageOff className="w-10 h-10 text-muted-foreground/40" />
-//                         </div>
-//                         {imgUrl && (
-//                           <img
-//                             src={imgUrl}
-//                             alt={event.title}
-//                             className="relative w-full h-full object-cover"
-//                             onError={(e) => {
-//                               (e.target as HTMLImageElement).style.opacity = "0";
-//                             }}
-//                           />
-//                         )}
-//                       </div>
-//                       <div className="p-5 sm:p-6 flex flex-col flex-1">
-//                         <div className="flex items-start justify-between gap-3 mb-2">
-//                           <h3 className="font-display text-lg sm:text-xl font-bold leading-snug">{event.title}</h3>
-//                           <span className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border ${getCategoryColor(event.eventType)}`}>
-//                             {EVENT_TYPE_LABELS[event.eventType] || event.eventType}
-//                           </span>
-//                         </div>
-//                         {event.description && (
-//                           <p className="text-sm text-muted-foreground leading-relaxed mb-4">{event.description}</p>
-//                         )}
-//                         <div className="space-y-1.5 mb-5 text-sm text-foreground/80">
-//                           <div className="flex items-center gap-2">
-//                             <Calendar className="w-4 h-4 text-primary shrink-0" />
-//                             <span>{formatDate(event.eventDate || event.startDate).full}</span>
-//                           </div>
-//                           {(event.startDate || event.eventDate) && (
-//                             <div className="flex items-center gap-2">
-//                               <Clock className="w-4 h-4 text-primary shrink-0" />
-//                               <span>{formatTimeRange(event.startDate, event.endDate) || formatDate(event.eventDate).time}</span>
-//                             </div>
-//                           )}
-//                           {event.location && (
-//                             <div className="flex items-center gap-2">
-//                               <MapPin className="w-4 h-4 text-primary shrink-0" />
-//                               <span>{event.location}</span>
-//                             </div>
-//                           )}
-//                           {event.participantCount > 0 && (
-//                             <div className="flex items-center gap-2">
-//                               <Users className="w-4 h-4 text-primary shrink-0" />
-//                               <span>{formatAttendees(event.participantCount)}</span>
-//                             </div>
-//                           )}
-//                         </div>
-//                         <Button className="w-full mt-auto h-11 rounded-xl text-sm">
-//                           {t("events.learnMore", "Learn More")}
-//                         </Button>
-//                       </div>
-//                     </article>
+//                       <Icon className="w-3.5 h-3.5 shrink-0" />
+//                       <span>{t(`events.filter.${cat}`, cat)}</span>
+//                       <span className="text-[10px] opacity-75 font-serif italic tracking-normal">
+//                         ({count})
+//                       </span>
+//                       {isActive && (
+//                         <Check className="w-3 h-3 text-current ml-0.5" />
+//                       )}
+//                     </button>
 //                   );
 //                 })}
 //               </div>
-//             )}
+//             </div>
 //           </div>
-//         </section>
+
+//           {/* ── Event Dossier Grid ──────────────────────────────────────── */}
+//           {isLoading ? (
+//             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
+//               {[1, 2, 3, 4].map((n) => (
+//                 <div
+//                   key={n}
+//                   className="rounded-3xl border border-white/[0.08] bg-card/80 p-6 space-y-4 animate-pulse"
+//                 >
+//                   <div className="aspect-[16/9] w-full rounded-2xl bg-muted/60" />
+//                   <div className="h-6 w-3/4 rounded-lg bg-muted/60" />
+//                   <div className="h-4 w-full rounded-lg bg-muted/40" />
+//                   <div className="h-4 w-1/2 rounded-lg bg-muted/40" />
+//                 </div>
+//               ))}
+//             </div>
+//           ) : error ? (
+//             <div className="rounded-3xl border border-white/[0.08] bg-card/70 p-12 text-center max-w-xl mx-auto">
+//               <p className="font-serif italic text-lg text-muted-foreground mb-6">
+//                 {t(
+//                   "events.error",
+//                   "Unable to sync remote operational registry. Loading cached highland records."
+//                 )}
+//               </p>
+//               <button
+//                 type="button"
+//                 onClick={() => window.location.reload()}
+//                 className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-primary text-primary-foreground font-mono text-xs uppercase tracking-[0.16em] font-semibold active:scale-[0.97] transition-all"
+//               >
+//                 Retry Telemetry Sync
+//               </button>
+//             </div>
+//           ) : filtered.length === 0 ? (
+//             <div className="rounded-3xl border border-border/80 bg-card/70 p-16 text-center max-w-xl mx-auto">
+//               <TibebEmblem className="w-12 h-12 text-primary/40 mx-auto mb-4" />
+//               <h3 className="font-display font-bold text-lg text-foreground mb-2">
+//                 {t("events.emptyTitle", "No Scheduled Field Deployments")}
+//               </h3>
+//               <p className="font-serif italic text-sm text-muted-foreground mb-6">
+//                 {t(
+//                   "events.emptyDesc",
+//                   "There are currently no scheduled assemblies matching this taxonomy. View all deployments to see ongoing humanitarian actions."
+//                 )}
+//               </p>
+//               <button
+//                 type="button"
+//                 onClick={() => setFilter("All Events")}
+//                 className="inline-flex items-center gap-2 px-5 py-2 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-xs uppercase tracking-[0.16em] active:scale-[0.97] transition-all"
+//               >
+//                 Reset Filter
+//               </button>
+//             </div>
+//           ) : (
+//             <div
+//               ref={gridRef}
+//               className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8"
+//             >
+//               {filtered.map((event, i) => {
+//                 const dateObj = formatDate(event.eventDate || event.startDate);
+//                 const timeRange =
+//                   formatTimeRange(event.startDate, event.endDate) ||
+//                   dateObj.time;
+//                 const category = getCategory(event.eventType);
+//                 const Watermark =
+//                   i % 3 === 0
+//                     ? HighlandSunSVG
+//                     : i % 3 === 1
+//                     ? BotanicalBranchSVG
+//                     : ClayVesselSVG;
+
+//                 return (
+//                   <article
+//                     key={event._id}
+//                     className="event-dossier-card group relative rounded-3xl border border-border/90 bg-card/90 backdrop-blur-2xl p-6 sm:p-8 flex flex-col justify-between overflow-hidden transition-all duration-300 hover:border-primary/45 hover:shadow-2xl will-change-transform"
+//                   >
+//                     {/* Cultural Engraving Watermark */}
+//                     <div
+//                       aria-hidden="true"
+//                       className="pointer-events-none absolute -right-6 -bottom-6 text-primary/[0.05] transition-transform duration-700 ease-out group-hover:scale-105"
+//                     >
+//                       <Watermark className="w-56 h-56" />
+//                     </div>
+
+//                     <div>
+//                       {/* Top Header Row: Category Badge + Date Stamp */}
+//                       <div className="relative z-10 flex items-center justify-between gap-3 mb-5">
+//                         <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-[11px] font-mono uppercase tracking-[0.16em] font-semibold text-primary">
+//                           <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+//                           <span>{category}</span>
+//                         </span>
+
+//                         <div className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground tabular-nums">
+//                           <Calendar className="w-3.5 h-3.5 text-primary" />
+//                           <span>
+//                             {dateObj.month} {dateObj.day}
+//                           </span>
+//                         </div>
+//                       </div>
+
+//                       {/* Editorial Photographic Plate */}
+//                       <div className="relative z-10 aspect-[16/9] w-full rounded-2xl overflow-hidden border border-white/[0.08] mb-6 bg-muted">
+//                         <EditorialImage
+//                           src={
+//                             event.imageUrls?.split(",")?.[0]?.trim() ||
+//                             EDITORIAL_ASSETS.navChapters[1]
+//                           }
+//                           alt={event.title}
+//                           fallbackIndex={i % 4}
+//                           containerClassName="w-full h-full"
+//                         />
+//                         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+//                         <div className="absolute bottom-3 left-3 text-[11px] font-mono text-white/90 bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20">
+//                           {event.location ? event.location.split(",")[0] : "Addis Ababa"}
+//                         </div>
+//                       </div>
+
+//                       {/* Monumental Event Title */}
+//                       <h2 className="relative z-10 font-display font-bold text-xl sm:text-2xl text-foreground leading-snug mb-3 group-hover:text-primary transition-colors">
+//                         {event.title}
+//                       </h2>
+
+//                       {/* Body Description */}
+//                       <p className="relative z-10 text-xs sm:text-sm text-muted-foreground leading-relaxed line-clamp-3 mb-6">
+//                         {event.description}
+//                       </p>
+//                     </div>
+
+//                     {/* Operational Coordinates & Action Footnote */}
+//                     <div className="relative z-10 pt-5 border-t border-border/70 space-y-4">
+//                       <div className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
+//                         <div className="flex items-center gap-2">
+//                           <Clock className="w-3.5 h-3.5 text-primary shrink-0" />
+//                           <span className="truncate">{timeRange}</span>
+//                         </div>
+//                         <div className="flex items-center gap-2 justify-end">
+//                           <Users className="w-3.5 h-3.5 text-primary shrink-0" />
+//                           <span>
+//                             {event.participantCount || 100}+ Expected
+//                           </span>
+//                         </div>
+//                       </div>
+
+//                       <div className="flex items-center justify-between gap-3 pt-2">
+//                         <div className="flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
+//                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+//                           <span>Verified Assembly</span>
+//                         </div>
+
+//                         <Link
+//                           to="/payment"
+//                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-mono text-xs uppercase tracking-[0.14em] font-semibold active:scale-[0.97] transition-all hover:shadow-glow shrink-0"
+//                         >
+//                           <span>Support Assembly</span>
+//                           <ArrowUpRight className="w-3.5 h-3.5" />
+//                         </Link>
+//                       </div>
+//                     </div>
+//                   </article>
+//                 );
+//               })}
+//             </div>
+//           )}
+//         </div>
 //       </main>
-//       {/* <Footer /> */}
-//     </>
+//     </div>
 //   );
 // }
 
-import { useEffect, useMemo, useRef, useState } from "react";
+// ═══════════════════════════════════════════════════════════════════════════
+// Events.tsx — Community Assemblies & Direct Relief Operations
+// ───────────────────────────────────────────────────────────────────────────
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import Navbar from "@/components/landing/Navbar";
-import Footer from "@/components/landing/Footer1";
-import PageHero from "@/components/landing/PageHero";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { useScrollReveal } from "@/hooks/useScrollReveal";
+import { Link } from "react-router-dom";
+import { TransitionLink } from "@/components/ViewTransition";
+import { useGSAP } from "@gsap/react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import {
+  Compass,
+  Calendar,
+  Clock,
+  MapPin,
+  Users,
+  ArrowUpRight,
+  CheckCircle2,
+  Sparkles,
+  UtensilsCrossed,
+  Stethoscope,
+  Briefcase,
+  LayoutGrid,
+  Package,
+  HandCoins,
+  Megaphone,
+} from "lucide-react";
+import {
+  EDITORIAL_ASSETS,
+  EditorialImage,
+  EditorialFilmFilter,
+  BotanicalBranchSVG,
+  HighlandSunSVG,
+  ClayVesselSVG,
+  TibebEmblem,
+} from "@/components/ui/EditorialMedia";
 import { eventApi } from "@/services/api.service";
 import type { Event } from "@/types/api";
 
-import {
-  Calendar, Clock, MapPin, Users, ImageOff, Check,
-  UtensilsCrossed, Stethoscope, Briefcase, LayoutGrid,
-  Package, HandCoins, Megaphone, Sparkles,
-} from "lucide-react";
+gsap.registerPlugin(ScrollTrigger);
 
-const EVENT_TYPE_LABELS: Record<string, string> = {
-  food_package: "events.type.food_package",
-  medical_aid: "events.type.medical_aid",
-  job_opportunity: "events.type.job_opportunity",
-  distribution: "events.type.distribution",
-  fundraising: "events.type.fundraising",
-  awareness: "events.type.awareness",
-  other: "events.type.other",
-};
+/* ------------------------------------------------------------------ */
+/* Shared helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+const TZ = "Africa/Addis_Ababa";
+const EASE_OUT = "power4.out"; // ≈ cubic-bezier(0.23, 1, 0.32, 1)
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Shared focus + hover-gating fragments so every pressable behaves the same.
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
+// Mono is Latin-only; uppercase/tracking mangle Ge'ez. Opt Amharic out of both.
+const Am = ({ children }: { children: ReactNode }) => (
+  <span lang="am" className="font-sans normal-case tracking-normal">
+    {children}
+  </span>
+);
+
+// en-GB: en-US + hour12:false can render midnight as "24:00:00".
+const eatFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+// Isolated so the per-second tick re-renders one <span>, not the page and the event grid.
+function EatClock() {
+  const [time, setTime] = useState(() => eatFormatter.format(new Date()));
+
+  useEffect(() => {
+    let timeout: number;
+    const tick = () => setTime(eatFormatter.format(new Date()));
+    const schedule = () => {
+      timeout = window.setTimeout(() => {
+        tick();
+        schedule();
+      }, 1000 - (Date.now() % 1000));
+    };
+    schedule();
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
+
+  return <span className="tabular-nums">{time}</span>;
+}
+
+/* ------------------------------------------------------------------ */
+/* Categories                                                          */
+/* ------------------------------------------------------------------ */
 
 type FilterCategory =
   | "All Events"
@@ -625,150 +747,73 @@ const FILTERS: FilterCategory[] = [
   "Other",
 ];
 
+// Idle tints carry a light-theme variant: the *-950 / *-400 pairs are dark-theme only.
 const FILTER_META: Record<
   FilterCategory,
-  { icon: typeof LayoutGrid; activeClass: string; idleClass: string }
+  {
+    icon: React.ComponentType<{ className?: string }>;
+    amharic: string;
+    activeClass: string;
+    idleClass: string;
+  }
 > = {
   "All Events": {
     icon: LayoutGrid,
-    activeClass: "bg-foreground text-background border-foreground",
-    idleClass: "bg-card text-foreground/70 border-border hover:border-foreground/40 hover:text-foreground",
+    amharic: "ሁሉም",
+    activeClass: "bg-primary text-primary-foreground border-primary shadow-glow",
+    idleClass:
+      "bg-card/70 text-muted-foreground border-border/80 [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:text-foreground",
   },
   "Food Aid": {
     icon: UtensilsCrossed,
-    activeClass: "bg-emerald-600 text-white border-emerald-600",
-    idleClass: "bg-emerald-50 text-emerald-700 border-emerald-200 hover:border-emerald-400 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800",
+    amharic: "የምግብ ድጋፍ",
+    activeClass: "bg-emerald-600 text-white border-emerald-500 shadow-glow",
+    idleClass:
+      "bg-emerald-500/10 text-emerald-700 border-emerald-600/25 dark:bg-emerald-950/20 dark:text-emerald-400 dark:border-emerald-900/60 [@media(hover:hover)]:hover:border-emerald-500/50",
   },
   Medical: {
     icon: Stethoscope,
-    activeClass: "bg-red-600 text-white border-red-600",
-    idleClass: "bg-red-50 text-red-700 border-red-200 hover:border-red-400 dark:bg-red-950/30 dark:text-red-400 dark:border-red-800",
+    amharic: "የህክምና",
+    activeClass: "bg-red-600 text-white border-red-500 shadow-glow",
+    idleClass:
+      "bg-red-500/10 text-red-700 border-red-600/25 dark:bg-red-950/20 dark:text-red-400 dark:border-red-900/60 [@media(hover:hover)]:hover:border-red-500/50",
   },
   "Job Support": {
     icon: Briefcase,
-    activeClass: "bg-blue-600 text-white border-blue-600",
-    idleClass: "bg-blue-50 text-blue-700 border-blue-200 hover:border-blue-400 dark:bg-blue-950/30 dark:text-blue-400 dark:border-blue-800",
+    amharic: "የስራ ዕድል",
+    activeClass: "bg-blue-600 text-white border-blue-500 shadow-glow",
+    idleClass:
+      "bg-blue-500/10 text-blue-700 border-blue-600/25 dark:bg-blue-950/20 dark:text-blue-400 dark:border-blue-900/60 [@media(hover:hover)]:hover:border-blue-500/50",
   },
   Distribution: {
     icon: Package,
-    activeClass: "bg-teal-600 text-white border-teal-600",
-    idleClass: "bg-teal-50 text-teal-700 border-teal-200 hover:border-teal-400 dark:bg-teal-950/30 dark:text-teal-400 dark:border-teal-800",
+    amharic: "ስርጭት",
+    activeClass: "bg-teal-600 text-white border-teal-500 shadow-glow",
+    idleClass:
+      "bg-teal-500/10 text-teal-700 border-teal-600/25 dark:bg-teal-950/20 dark:text-teal-400 dark:border-teal-900/60 [@media(hover:hover)]:hover:border-teal-500/50",
   },
   Fundraising: {
     icon: HandCoins,
-    activeClass: "bg-amber-600 text-white border-amber-600",
-    idleClass: "bg-amber-50 text-amber-700 border-amber-200 hover:border-amber-400 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800",
+    amharic: "የገቢ ማሰባሰቢያ",
+    activeClass: "bg-amber-600 text-white border-amber-500 shadow-glow",
+    idleClass:
+      "bg-amber-500/10 text-amber-700 border-amber-600/25 dark:bg-amber-950/20 dark:text-amber-400 dark:border-amber-900/60 [@media(hover:hover)]:hover:border-amber-500/50",
   },
   Awareness: {
     icon: Megaphone,
-    activeClass: "bg-violet-600 text-white border-violet-600",
-    idleClass: "bg-violet-50 text-violet-700 border-violet-200 hover:border-violet-400 dark:bg-violet-950/30 dark:text-violet-400 dark:border-violet-800",
+    amharic: "ግንዛቤ ማስጨበጥ",
+    activeClass: "bg-violet-600 text-white border-violet-500 shadow-glow",
+    idleClass:
+      "bg-violet-500/10 text-violet-700 border-violet-600/25 dark:bg-violet-950/20 dark:text-violet-400 dark:border-violet-900/60 [@media(hover:hover)]:hover:border-violet-500/50",
   },
   Other: {
     icon: Sparkles,
-    activeClass: "bg-gray-600 text-white border-gray-600",
-    idleClass: "bg-gray-50 text-gray-600 border-gray-200 hover:border-gray-400 dark:bg-gray-800/30 dark:text-gray-400 dark:border-gray-700",
+    amharic: "ልዩ ዝግጅት",
+    activeClass: "bg-accent text-accent-foreground border-accent shadow-glow",
+    idleClass:
+      "bg-card/70 text-muted-foreground border-border/80 [@media(hover:hover)]:hover:border-accent/40",
   },
 };
-
-const DEMO_EVENTS: Event[] = [
-  {
-    _id: "demo-food-1",
-    title: "Monthly Food Package Distribution",
-    description: "Monthly distribution of nutritious food packages to registered families in need across the community.",
-    eventType: "food_package",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 7 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 7 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 7 * 86400000 + 4 * 3600000).toISOString(),
-    location: "Addis Ababa Community Center",
-    participantCount: 120,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1593113598332-cd288d649433?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    _id: "demo-food-2",
-    title: "Emergency Food Aid Distribution",
-    description: "Emergency food packages for families affected by recent economic hardships in the Merkato area.",
-    eventType: "food_package",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 14 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 14 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 14 * 86400000 + 4 * 3600000).toISOString(),
-    location: "Merkato Market Area",
-    participantCount: 200,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1593113646773-028c64a8f1b8?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    _id: "demo-medical-1",
-    title: "Free Medical Checkup Camp",
-    description: "Free medical checkups including basic tests, consultations, and medicine distribution for all ages.",
-    eventType: "medical_aid",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 10 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 10 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 10 * 86400000 + 7 * 3600000).toISOString(),
-    location: "St. Paul's Hospital",
-    participantCount: 85,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1612277795421-9bc7706a4a34?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    _id: "demo-medical-2",
-    title: "Children's Health Day",
-    description: "Pediatric health check-ups, vaccinations, and nutrition counseling for children under 10.",
-    eventType: "medical_aid",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 21 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 21 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 21 * 86400000 + 5 * 3600000).toISOString(),
-    location: "Yekatit 12 Hospital",
-    participantCount: 150,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1576765608866-5b51046452be?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    _id: "demo-job-1",
-    title: "Job Skills Workshop",
-    description: "Workshop teaching essential job skills including resume writing, interview techniques, and vocational training.",
-    eventType: "job_opportunity",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 17 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 17 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 17 * 86400000 + 4 * 3600000).toISOString(),
-    location: "Amana Education Center",
-    participantCount: 45,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1542744173-8e7e53415bb0?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    _id: "demo-job-2",
-    title: "Career Counseling & Mentorship",
-    description: "One-on-one career counseling and mentorship sessions with industry professionals to guide job seekers.",
-    eventType: "job_opportunity",
-    status: "upcoming",
-    isActive: true,
-    eventDate: new Date(Date.now() + 24 * 86400000).toISOString(),
-    startDate: new Date(Date.now() + 24 * 86400000).toISOString(),
-    endDate: new Date(Date.now() + 24 * 86400000 + 3 * 3600000).toISOString(),
-    location: "Amana Career Center",
-    participantCount: 60,
-    collectedAmount: 0,
-    createdAt: new Date().toISOString(),
-    imageUrls: "https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=700&auto=format&fit=crop&q=80",
-  },
-];
 
 const API_CATEGORY_MAP: Record<string, FilterCategory> = {
   food_package: "Food Aid",
@@ -780,37 +825,103 @@ const API_CATEGORY_MAP: Record<string, FilterCategory> = {
   other: "Other",
 };
 
+const DEMO_EVENTS: Event[] = [
+  {
+    _id: "demo-food-1",
+    title: "Kirkos Neighborhood Direct Grain Basket Assembly",
+    description:
+      "Direct municipal food parcel mobilization delivering teff, wheat, oil, and lentils to 120 verified elderly households and single mothers in Kirkos Sub-City.",
+    eventType: "food_package",
+    status: "upcoming",
+    isActive: true,
+    eventDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+    startDate: new Date(Date.now() + 7 * 86400000).toISOString(),
+    endDate: new Date(Date.now() + 7 * 86400000 + 4 * 3600000).toISOString(),
+    location: "Kirkos Sub-City, Woreda 03 Center, Addis Ababa",
+    participantCount: 120,
+    collectedAmount: 145000,
+    createdAt: new Date().toISOString(),
+    imageUrls: EDITORIAL_ASSETS.hero.secondaryDetail,
+  },
+  {
+    _id: "demo-medical-1",
+    title: "Highland Pediatric Health Screening & Surgical Referral",
+    description:
+      "Free specialized pediatric cardiovascular examinations, congenital screening, and vital medicine distribution conducted by volunteer surgeons and nurses.",
+    eventType: "medical_aid",
+    status: "upcoming",
+    isActive: true,
+    eventDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+    startDate: new Date(Date.now() + 12 * 86400000).toISOString(),
+    endDate: new Date(Date.now() + 12 * 86400000 + 6 * 3600000).toISOString(),
+    location: "Yekatit 12 Hospital Outreach Pavilion, Addis Ababa",
+    participantCount: 180,
+    collectedAmount: 220000,
+    createdAt: new Date().toISOString(),
+    imageUrls: EDITORIAL_ASSETS.whoWeServe.disability,
+  },
+  {
+    _id: "demo-food-2",
+    title: "Merkato Emergency Winter Nutrition & Blanket Relief",
+    description:
+      "Emergency high-calorie nutrient packs, warm wool blankets, and hygienic stewardship baskets distributed directly to unhoused families near the central market.",
+    eventType: "food_package",
+    status: "upcoming",
+    isActive: true,
+    eventDate: new Date(Date.now() + 16 * 86400000).toISOString(),
+    startDate: new Date(Date.now() + 16 * 86400000).toISOString(),
+    endDate: new Date(Date.now() + 16 * 86400000 + 4 * 3600000).toISOString(),
+    location: "Merkato Community Hall, Addis Ababa",
+    participantCount: 200,
+    collectedAmount: 180000,
+    createdAt: new Date().toISOString(),
+    imageUrls: EDITORIAL_ASSETS.navChapters[1],
+  },
+  {
+    _id: "demo-job-1",
+    title: "Household Artisan & Loom Weaving Apprenticeship",
+    description:
+      "Vocational stewardship workshop providing weaving looms, raw cotton fibers, and merchant bookkeeping skills to single mothers seeking economic independence.",
+    eventType: "job_opportunity",
+    status: "upcoming",
+    isActive: true,
+    eventDate: new Date(Date.now() + 21 * 86400000).toISOString(),
+    startDate: new Date(Date.now() + 21 * 86400000).toISOString(),
+    endDate: new Date(Date.now() + 21 * 86400000 + 5 * 3600000).toISOString(),
+    location: "Amana Craft Guild, Shiromeda, Addis Ababa",
+    participantCount: 65,
+    collectedAmount: 95000,
+    createdAt: new Date().toISOString(),
+    imageUrls: EDITORIAL_ASSETS.whoWeServe.singleMother,
+  },
+];
+
 function getCategory(eventType: string): FilterCategory {
   return API_CATEGORY_MAP[eventType] ?? "Other";
 }
 
-function getCategoryColor(eventType: string) {
-  const colors: Record<string, string> = {
-    food_package: "text-emerald-800 border-emerald-200 dark:text-emerald-400 dark:border-emerald-400",
-    medical_aid: "text-red-800 border-red-200 dark:text-red-400 dark:border-red-400",
-    job_opportunity: "text-blue-800 border-blue-200 dark:text-blue-400 dark:border-blue-400",
-    distribution: "text-teal-800 border-teal-200 dark:text-teal-400 dark:border-teal-400",
-    fundraising: "text-amber-800 border-amber-200 dark:text-amber-400 dark:border-amber-400",
-    awareness: "text-violet-800 border-violet-200 dark:text-violet-400 dark:border-violet-400",
-    other: "text-gray-700 border-gray-200 dark:text-gray-400 dark:border-gray-400",
-  };
-  return colors[eventType] || colors.other;
-}
-
+// Events happen in Addis, so format in Addis time. Otherwise a diaspora visitor sees
+// shifted hours (and potentially the wrong day) in their own zone.
 function formatDate(dateStr?: string) {
   if (!dateStr) return { day: "--", month: "", full: "Date TBD", time: "" };
   const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return { day: "--", month: "", full: "Date TBD", time: "" };
+  if (isNaN(d.getTime()))
+    return { day: "--", month: "", full: "Date TBD", time: "" };
   return {
-    day: d.getDate().toString().padStart(2, "0"),
-    month: d.toLocaleString("en-US", { month: "short" }),
+    day: d.toLocaleDateString("en-US", { day: "2-digit", timeZone: TZ }),
+    month: d.toLocaleDateString("en-US", { month: "short", timeZone: TZ }),
     full: d.toLocaleDateString("en-US", {
       weekday: "long",
       year: "numeric",
       month: "long",
       day: "numeric",
+      timeZone: TZ,
     }),
-    time: d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
+    time: d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: TZ,
+    }),
   };
 }
 
@@ -819,372 +930,440 @@ function formatTimeRange(startDate?: string, endDate?: string): string {
   const end = formatDate(endDate);
   if (!start.time) return "";
   if (end.time && endDate !== startDate) {
-    return `${start.time} - ${end.time}`;
+    return `${start.time} – ${end.time}`;
   }
   return start.time;
 }
 
-function formatAttendees(count?: number): string {
-  if (count === undefined || count === null) return "";
-  return count.toString();
-}
-
-function getImageUrl(event: Event): string | null {
-  if (event.imageUrls) {
-    const urls = event.imageUrls.split(",").map((u) => u.trim()).filter(Boolean);
-    if (urls.length > 0) return urls[0];
-  }
-  return null;
-}
+/* ------------------------------------------------------------------ */
+/* Page                                                                */
+/* ------------------------------------------------------------------ */
 
 export default function Events() {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<FilterCategory>("All Events");
-  const sectionRef = useRef<HTMLElement>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  // Which cards are already on screen, and whether the first scroll reveal has run.
+  const seenIds = useRef<Set<string>>(new Set());
+  const hasRevealed = useRef(false);
 
-  useScrollReveal(sectionRef, [filter]);
-
-  const { data, isLoading, error } = useQuery({
-      queryKey: ['events'],
-      queryFn: async () => {
-        const params: any = { page: 1, limit: 10 };
-        params.status = 'ongoing';
-
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
+    queryKey: ["events"],
+    queryFn: async () => {
+      const params: any = { page: 1, limit: 12, status: "ongoing" };
+      try {
         const response = await eventApi.getAll(params);
-        console.log(response.data)
-        return response?.data[0];
-      },
-      staleTime: 5 * 60 * 1000,
-      gcTime: 30 * 60 * 1000,
-      refetchOnWindowFocus: false,
+        return response?.data?.[0] ?? response?.data;
+      } catch (err) {
+        console.warn("Event API query fallback to demo data:", err);
+        return null;
+      }
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 
   const raw = data;
   const paginated = Array.isArray(raw) ? raw[0] : raw;
 
-  const allEvents: Event[] = useMemo(
+  const allEvents: Event[] = useMemo(() => {
+    const apiEvents = (paginated?.data ?? []).filter(
+      (e: Event) =>
+        e.isActive !== false && ["upcoming", "ongoing"].includes(e.status)
+    );
+    return apiEvents.length > 0 ? apiEvents : DEMO_EVENTS;
+  }, [paginated]);
+
+  const sortedEvents = useMemo(() => {
+    return [...allEvents].sort((a, b) => {
+      const dateA = new Date(
+        a.eventDate || a.startDate || a.createdAt
+      ).getTime();
+      const dateB = new Date(
+        b.eventDate || b.startDate || b.createdAt
+      ).getTime();
+      return dateA - dateB;
+    });
+  }, [allEvents]);
+
+  const filtered = useMemo(() => {
+    return filter === "All Events"
+      ? sortedEvents
+      : sortedEvents.filter((e) => getCategory(e.eventType) === filter);
+  }, [sortedEvents, filter]);
+
+  // One pass instead of a filter() per chip per render.
+  const counts = useMemo(() => {
+    const c = Object.fromEntries(FILTERS.map((f) => [f, 0])) as Record<
+      FilterCategory,
+      number
+    >;
+    for (const e of sortedEvents) c[getCategory(e.eventType)]++;
+    c["All Events"] = sortedEvents.length;
+    return c;
+  }, [sortedEvents]);
+
+  // Entrance choreography.
+  //  · First load: cards reveal as they scroll in (batched, so simultaneous cards stagger).
+  //  · Filter change: a user action repeated many times, so only cards that weren't already
+  //    on screen enter, quickly (250ms). Cards that persist across filters don't re-flash.
+  useGSAP(
     () => {
-      const apiEvents = (paginated?.data ?? []).filter(
-        (e: Event) => e.isActive !== false && ["upcoming", "ongoing"].includes(e.status)
+      const grid = gridRef.current;
+      if (!grid) {
+        // Skeleton / empty / error state: reset so the next grid reveals from scratch.
+        seenIds.current.clear();
+        hasRevealed.current = false;
+        return;
+      }
+
+      const cards = gsap.utils.toArray<HTMLElement>(".event-dossier-card", grid);
+      if (cards.length === 0) return;
+
+      const reduce = prefersReducedMotion();
+      const fresh = cards.filter(
+        (c) => !seenIds.current.has(c.dataset.eventId ?? "")
       );
-      return apiEvents.length > 0 ? apiEvents : DEMO_EVENTS;
+      seenIds.current = new Set(cards.map((c) => c.dataset.eventId ?? ""));
+      if (fresh.length === 0) return;
+
+      if (!hasRevealed.current) {
+        hasRevealed.current = true;
+        gsap.set(fresh, { autoAlpha: 0, y: reduce ? 0 : 24 });
+        ScrollTrigger.batch(fresh, {
+          start: "top 90%",
+          once: true,
+          onEnter: (batch) =>
+            gsap.to(batch, {
+              autoAlpha: 1,
+              y: 0,
+              duration: reduce ? 0.3 : 0.65,
+              ease: EASE_OUT,
+              stagger: 0.07,
+              // A lingering transform would keep every card on its own stacking context.
+              clearProps: "transform",
+            }),
+        });
+        document.fonts?.ready.then(() => ScrollTrigger.refresh());
+      } else {
+        gsap.fromTo(
+          fresh,
+          { autoAlpha: 0, y: reduce ? 0 : 10 },
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.25,
+            ease: EASE_OUT,
+            stagger: 0.03,
+            clearProps: "transform",
+          }
+        );
+      }
     },
-    [paginated]
-  );
-
-  const sortedEvents = useMemo(
-    () =>
-      [...allEvents].sort((a, b) => {
-        const dateA = new Date(a.eventDate || a.startDate || a.createdAt).getTime();
-        const dateB = new Date(b.eventDate || b.startDate || b.createdAt).getTime();
-        return dateA - dateB;
-      }),
-    [allEvents]
-  );
-
-  const filtered = useMemo(
-    () =>
-      filter === "All Events"
-        ? sortedEvents
-        : sortedEvents.filter((e) => getCategory(e.eventType) === filter),
-    [sortedEvents, filter]
+    {
+      scope: pageRef,
+      dependencies: [filtered, isLoading],
+      revertOnUpdate: true,
+    }
   );
 
   return (
-    <>
-      <main>
-        <PageHero
-          title={t("events.title", "Our Events")}
-          description={t("events.description", "Browse our upcoming charity events and join us in making a difference in our community.")}
+    <div className="landing-theme min-h-[100dvh] bg-background text-foreground relative selection:bg-primary/20 selection:text-primary">
+      <EditorialFilmFilter />
+
+      <main ref={pageRef} className="relative z-10 pt-24 sm:pt-28 pb-20 sm:pb-28">
+        {/* Subtle Ambient Glows */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 w-full max-w-7xl h-[420px] opacity-35 dark:opacity-25"
+          style={{
+            background:
+              "radial-gradient(ellipse 65% 50% at 50% 20%, hsl(var(--primary) / 0.15), transparent 70%)",
+          }}
         />
 
-        {isLoading ? (
-          <section className="py-10 sm:py-14 lg:py-16">
-            <div className="container mx-auto px-4 sm:px-6">
-              <div className="flex justify-center mb-8 sm:mb-10">
-                <div className="bg-muted/40 dark:bg-transparent rounded-2xl p-2 sm:p-2.5 max-w-xl w-full">
-                  <div className="flex flex-wrap justify-center gap-2 sm:gap-2.5">
-                    <Skeleton className="h-8 sm:h-10 w-20 sm:w-24 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-24 sm:w-28 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-20 sm:w-24 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-28 sm:w-32 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-24 sm:w-28 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-20 sm:w-24 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-24 sm:w-28 rounded-full" />
-                    <Skeleton className="h-8 sm:h-10 w-28 sm:w-32 rounded-full" />
-                  </div>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-                {[1, 2, 3, 4].map((i) => (
-                  <div key={i} className="rounded-2xl border border-border shadow-sm overflow-hidden">
-                    <Skeleton className="aspect-[16/9] w-full rounded-none" />
-                    <div className="p-5 sm:p-6 space-y-3">
-                      <Skeleton className="h-6 w-3/4" />
-                      <Skeleton className="h-4 w-1/3" />
-                      <Skeleton className="h-4 w-full" />
-                      <Skeleton className="h-4 w-5/6" />
-                      <div className="space-y-2 pt-2">
-                        <Skeleton className="h-4 w-1/2" />
-                        <Skeleton className="h-4 w-2/3" />
-                        <Skeleton className="h-4 w-1/2" />
-                      </div>
-                      <Skeleton className="h-11 w-full rounded-xl mt-4" />
-                    </div>
-                  </div>
-                ))}
-              </div>
+        <div className="container mx-auto px-4 sm:px-6 lg:px-8">
+          {/* ── Telemetry & archival kicker ───────────────────────────── */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-4 mb-8 border-b border-border/70 text-xs font-mono uppercase tracking-[0.2em] text-muted-foreground">
+            <div className="flex items-center gap-2.5 text-primary font-semibold">
+              <Compass
+                aria-hidden
+                className="w-3.5 h-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+                style={{ animationDuration: "20s" }}
+              />
+              <span>02 /</span>
+              <span className="text-foreground tracking-[0.22em]">
+                FIELD OPERATIONS · <Am>የማህበረሰብ ዝግጅቶች</Am>
+              </span>
             </div>
-          </section>
-        ) : error ? (
-          <section className="py-10 sm:py-14 lg:py-16">
-            <div className="container mx-auto px-4 sm:px-6 text-center">
-              <p className="text-lg text-muted-foreground mb-4">
-                {t("events.error", "Unable to load events. Please try again later.")}
-              </p>
-              <Button onClick={() => window.location.reload()}>
-                {t("events.retry", "Retry")}
-              </Button>
+
+            <div className="flex items-center gap-4 text-[11px]">
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-muted-foreground">
+                <span
+                  aria-hidden
+                  className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none"
+                />
+                <span>ADDIS ABABA 09°01′N 38°44′E</span>
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-primary font-medium">
+                UTC+3 <EatClock />
+              </span>
             </div>
-          </section>
-        ) : (
-          <section ref={sectionRef} className="py-10 sm:py-14 lg:py-16">
-          <div className="container mx-auto px-4 sm:px-6">
-            {/* OLD: horizontally scrollable pills — kept for easy revert */}
-            {/* <div className="mb-10 sm:mb-12">
-              <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/60 mb-3">
-                {t("events.filterLabel", "Browse by category")}
-              </p>
-              <div className="overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-4 sm:mx-0 px-4 sm:px-0">
-                <div className="flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-2 sm:gap-2.5 w-max sm:mx-auto sm:w-auto">
-                  {FILTERS.map((f) => {
-                    const meta = FILTER_META[f];
-                    const Icon = meta.icon;
-                    const isActive = filter === f;
-                    return (
-                      <button
-                        key={f}
-                        onClick={() => setFilter(f)}
-                        aria-pressed={isActive}
-                        className={`group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-all duration-300 ease-out ${
-                          isActive ? `${meta.activeClass} shadow-sm scale-[1.03]` : `${meta.idleClass} scale-100`
-                        }`}
-                      >
-                        <Icon
-                          className={`w-3.5 h-3.5 transition-opacity ${isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-                        />
-                        <span>{t(`events.filter.${f}`, f)}</span>
-                        <span
-                          className={`ml-0.5 flex items-center justify-center transition-all duration-300 ${
-                            isActive ? "w-3.5 opacity-100" : "w-0 opacity-0"
-                          } overflow-hidden`}
-                        >
-                          <Check className="w-3 h-3" strokeWidth={3} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div> */}
+          </div>
 
-            {/* V1: horizontally scrollable pills — kept for easy revert */}
-            {/* <div className="mb-10 sm:mb-12">
-              <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/60 mb-3">
-                {t("events.filterLabel", "Browse by category")}
-              </p>
-              <div className="overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden -mx-4 sm:mx-0 px-4 sm:px-0">
-                <div className="flex flex-nowrap sm:flex-wrap justify-start sm:justify-center gap-2 sm:gap-2.5 w-max sm:mx-auto sm:w-auto">
-                  {FILTERS.map((f) => {
-                    const meta = FILTER_META[f];
-                    const Icon = meta.icon;
-                    const isActive = filter === f;
-                    return (
-                      <button
-                        key={f}
-                        onClick={() => setFilter(f)}
-                        aria-pressed={isActive}
-                        className={`group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-all duration-300 ease-out ${
-                          isActive ? `${meta.activeClass} shadow-sm scale-[1.03]` : `${meta.idleClass} scale-100`
-                        }`}
-                      >
-                        <Icon
-                          className={`w-3.5 h-3.5 transition-opacity ${isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-                        />
-                        <span>{t(`events.filter.${f}`, f)}</span>
-                        <span
-                          className={`ml-0.5 flex items-center justify-center transition-all duration-300 ${
-                            isActive ? "w-3.5 opacity-100" : "w-0 opacity-0"
-                          } overflow-hidden`}
-                        >
-                          <Check className="w-3 h-3" strokeWidth={3} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div> */}
+          {/* ── Editorial header ──────────────────────────────────────── */}
+          <div className="max-w-4xl mb-12 sm:mb-16">
+            <h1 className="font-display font-black tracking-[-0.03em] leading-[0.98] text-[clamp(2.25rem,5.2vw,4.5rem)] text-foreground mb-6 text-balance">
+              {t("events.title", "Community Assemblies & Direct Relief Operations")}
+            </h1>
+            <p className="font-serif italic text-lg sm:text-xl text-foreground/80 leading-relaxed max-w-2xl">
+              {t(
+                "events.subtitle",
+                "Verifiable humanitarian deployments across Addis Ababa and regional highland provinces. Every assembly is organized alongside community elders, delivering direct nutrition, surgical care, and dignity-first family grants without intermediaries."
+              )}
+            </p>
+          </div>
 
-            {/* V2: stacked pills that wrap naturally on smaller viewports */}
-            {/* <div className="mb-10 sm:mb-12">
-              <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/60 mb-4 sm:mb-3">
-                {t("events.filterLabel", "Browse by category")}
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 sm:gap-2.5 max-w-3xl mx-auto px-2 sm:px-0">
-                {FILTERS.map((f) => {
-                  const meta = FILTER_META[f];
+          {/* ── Category filter ───────────────────────────────────────── */}
+          <div className="mb-12 sm:mb-16">
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <span
+                aria-live="polite"
+                className="text-[11px] font-mono uppercase tracking-[0.2em] text-muted-foreground"
+              >
+                DISPATCH FILTER //{" "}
+                <span className="tabular-nums">{filtered.length}</span> ACTIVE
+                OPERATIONAL RECORD{filtered.length === 1 ? "" : "S"}
+              </span>
+              <span className="text-[11px] font-mono uppercase tracking-[0.16em] text-primary hidden sm:inline shrink-0">
+                AGENCY REG. NO. 4182
+              </span>
+            </div>
+
+            <div className="p-2 sm:p-2.5 rounded-2xl bg-card/60 border border-border/60 shadow-sm">
+              <div
+                role="group"
+                aria-label="Filter events by category"
+                className="flex flex-wrap gap-2 sm:gap-2.5"
+              >
+                {FILTERS.map((cat) => {
+                  const meta = FILTER_META[cat];
                   const Icon = meta.icon;
-                  const isActive = filter === f;
+                  const isActive = filter === cat;
+
                   return (
                     <button
-                      key={f}
-                      onClick={() => setFilter(f)}
+                      key={cat}
+                      type="button"
+                      onClick={() => setFilter(cat)}
                       aria-pressed={isActive}
-                      className={`group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-medium transition-all duration-300 ease-out ${
-                        isActive ? `${meta.activeClass} shadow-sm scale-[1.03]` : `${meta.idleClass} scale-100`
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-mono uppercase tracking-[0.14em] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] ${focusRing} ${
+                        isActive ? meta.activeClass : meta.idleClass
                       }`}
                     >
-                      <Icon
-                        className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-opacity ${isActive ? "opacity-100" : "opacity-60 group-hover:opacity-100"}`}
-                      />
-                      <span>{t(`events.filter.${f}`, f)}</span>
-                      <span
-                        className={`ml-0.5 flex items-center justify-center transition-all duration-300 ${
-                          isActive ? "w-3.5 opacity-100" : "w-0 opacity-0"
-                        } overflow-hidden`}
-                      >
-                        <Check className="w-2.5 h-2.5 sm:w-3 sm:h-3" strokeWidth={3} />
+                      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden />
+                      <span>{t(`events.filter.${cat}`, cat)}</span>
+                      <span className="text-[11px] opacity-75 font-serif italic tracking-normal tabular-nums">
+                        ({counts[cat]})
                       </span>
                     </button>
                   );
                 })}
               </div>
-            </div> */}
-
-            {/* V3: stacked pills — light mode optimised */}
-            <div className="mb-10 sm:mb-12">
-              <p className="text-center text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/60 mb-4 sm:mb-3">
-                {t("events.filterLabel", "Browse by category")}
-              </p>
-              <div className="bg-muted/40 dark:bg-transparent rounded-2xl p-2 sm:p-2.5">
-                <div className="flex flex-wrap justify-center gap-2 sm:gap-2.5 max-w-3xl mx-auto">
-                  {FILTERS.map((f) => {
-                    const meta = FILTER_META[f];
-                    const Icon = meta.icon;
-                    const isActive = filter === f;
-                    return (
-                      <button
-                        key={f}
-                        onClick={() => setFilter(f)}
-                        aria-pressed={isActive}
-                        className={`group inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs sm:text-sm font-medium transition-all duration-300 ease-out ${
-                          isActive ? `${meta.activeClass} shadow-md scale-[1.03]` : `${meta.idleClass} bg-white dark:bg-transparent shadow-sm scale-100`
-                        }`}
-                      >
-                        <Icon
-                          className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-opacity ${isActive ? "opacity-100" : "opacity-70 group-hover:opacity-100"}`}
-                        />
-                        <span>{t(`events.filter.${f}`, f)}</span>
-                        <span
-                          className={`ml-0.5 flex items-center justify-center transition-all duration-300 ${
-                            isActive ? "w-3.5 opacity-100" : "w-0 opacity-0"
-                          } overflow-hidden`}
-                        >
-                          <Check className="w-2.5 h-2.5 sm:w-3 sm:h-3" strokeWidth={3} />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
+          </div>
 
-            {filtered.length === 0 ? (
-              <p className="text-center text-muted-foreground py-20">
-                {t("events.empty", "No events match this category.")}
+          {/* ── Event grid ────────────────────────────────────────────── */}
+          {isLoading ? (
+            <div
+              role="status"
+              aria-label="Loading events"
+              className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8"
+            >
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  aria-hidden
+                  className="rounded-3xl border border-border/60 bg-card p-6 space-y-4 animate-pulse motion-reduce:animate-none"
+                >
+                  <div className="aspect-[16/9] w-full rounded-2xl bg-muted/60" />
+                  <div className="h-6 w-3/4 rounded-lg bg-muted/60" />
+                  <div className="h-4 w-full rounded-lg bg-muted/40" />
+                  <div className="h-4 w-1/2 rounded-lg bg-muted/40" />
+                </div>
+              ))}
+            </div>
+          ) : error ? (
+            <div className="rounded-3xl border border-border/60 bg-card p-12 text-center max-w-xl mx-auto">
+              <p className="font-serif italic text-lg text-muted-foreground mb-6 text-pretty">
+                {t(
+                  "events.error",
+                  "Unable to sync remote operational registry. Loading cached highland records."
+                )}
               </p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-                {filtered.map((event, i) => {
-                  const imgUrl = getImageUrl(event);
-                  return (
-                    <article
-                      key={event._id}
-                      data-reveal="up"
-                      data-reveal-delay={String((i % 2) * 0.1)}
-                      className="rounded-2xl border border-border bg-card shadow-sm overflow-hidden flex flex-col"
+              <button
+                type="button"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                className={`inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-primary text-primary-foreground font-mono text-xs uppercase tracking-[0.16em] font-semibold transition-[transform,opacity] duration-150 ease-out active:scale-[0.97] disabled:opacity-60 disabled:pointer-events-none ${focusRing}`}
+              >
+                {isFetching ? "Syncing…" : "Retry Telemetry Sync"}
+              </button>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="rounded-3xl border border-border/60 bg-card p-16 text-center max-w-xl mx-auto">
+              <TibebEmblem
+                aria-hidden
+                className="w-12 h-12 text-primary/40 mx-auto mb-4"
+              />
+              <h2 className="font-display font-bold text-lg text-foreground mb-2">
+                {t("events.emptyTitle", "No Scheduled Field Deployments")}
+              </h2>
+              <p className="font-serif italic text-sm text-muted-foreground mb-6 text-pretty">
+                {t(
+                  "events.emptyDesc",
+                  "There are currently no scheduled assemblies matching this taxonomy. View all deployments to see ongoing humanitarian actions."
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setFilter("All Events")}
+                className={`inline-flex items-center gap-2 px-5 py-2 rounded-full border border-primary/40 bg-primary/10 text-primary font-mono text-xs uppercase tracking-[0.16em] transition-transform duration-150 ease-out active:scale-[0.97] ${focusRing}`}
+              >
+                Reset Filter
+              </button>
+            </div>
+          ) : (
+            <div
+              ref={gridRef}
+              className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8"
+            >
+              {filtered.map((event, i) => {
+                const dateObj = formatDate(event.eventDate || event.startDate);
+                const timeRange =
+                  formatTimeRange(event.startDate, event.endDate) ||
+                  dateObj.time;
+                const category = getCategory(event.eventType);
+                const Watermark =
+                  i % 3 === 0
+                    ? HighlandSunSVG
+                    : i % 3 === 1
+                    ? BotanicalBranchSVG
+                    : ClayVesselSVG;
+
+                return (
+                  <article
+                    key={event._id}
+                    data-event-id={event._id}
+                    // transition limited to border-color: a blanket `transition-all` here would
+                    // fight GSAP's per-frame inline opacity/transform and smear the entrance.
+                    className="event-dossier-card group relative rounded-3xl border border-border/80 bg-card p-6 sm:p-8 flex flex-col justify-between overflow-hidden transition-[border-color] duration-200 ease-out [@media(hover:hover)]:hover:border-primary/45"
+                  >
+                    {/* Cultural engraving watermark */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-6 -bottom-6 text-primary/[0.05] transition-transform duration-700 ease-out [@media(hover:hover)]:group-hover:scale-105"
                     >
-                      <div className="aspect-[16/9] bg-muted relative">
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <ImageOff className="w-10 h-10 text-muted-foreground/40" />
-                        </div>
-                        {imgUrl && (
-                          <img
-                            src={imgUrl}
-                            alt={event.title}
-                            loading="lazy"
-                            decoding="async"
-                            className="relative w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.opacity = "0";
-                            }}
+                      <Watermark className="w-56 h-56" />
+                    </div>
+
+                    <div>
+                      {/* Category badge + date stamp */}
+                      <div className="relative z-10 flex items-center justify-between gap-3 mb-5">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-[11px] font-mono uppercase tracking-[0.16em] font-semibold text-primary">
+                          <span
+                            aria-hidden
+                            className="w-1.5 h-1.5 rounded-full bg-primary"
                           />
-                        )}
-                      </div>
-                      <div className="p-5 sm:p-6 flex flex-col flex-1">
-                        <div className="flex items-start justify-between gap-3 mb-2">
-                          <h3 className="font-display text-lg sm:text-xl font-bold leading-snug">{event.title}</h3>
-                          <span className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-medium border bg-white dark:bg-transparent shadow-sm ${getCategoryColor(event.eventType)}`}>
-                            {t(EVENT_TYPE_LABELS[event.eventType] || `events.type.${event.eventType}`)}
+                          <span>{t(`events.filter.${category}`, category)}</span>
+                        </span>
+
+                        <div className="inline-flex items-center gap-2 text-xs font-mono text-muted-foreground tabular-nums">
+                          <Calendar className="w-3.5 h-3.5 text-primary" aria-hidden />
+                          <span>
+                            {dateObj.month} {dateObj.day}
                           </span>
                         </div>
-                        {event.description && (
-                          <p className="text-sm text-muted-foreground leading-relaxed mb-4">{event.description}</p>
-                        )}
-                        <div className="space-y-1.5 mb-5 text-sm text-foreground/80">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="w-4 h-4 text-primary shrink-0" />
-                            <span>{formatDate(event.eventDate || event.startDate).full}</span>
-                          </div>
-                          {(event.startDate || event.eventDate) && (
+                      </div>
+
+                      {/* Photographic plate */}
+                      <div className="relative z-10 aspect-[16/9] w-full rounded-2xl overflow-hidden border border-border/50 mb-6 bg-muted">
+                        <EditorialImage
+                          src={
+                            event.imageUrls?.split(",")?.[0]?.trim() ||
+                            EDITORIAL_ASSETS.navChapters[1]
+                          }
+                          alt={event.title}
+                          fallbackIndex={i % 4}
+                          containerClassName="w-full h-full"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                        <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 text-[11px] font-mono text-white/90 bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/20">
+                          <MapPin className="w-3 h-3" aria-hidden />
+                          <span>
+                            {event.location
+                              ? event.location.split(",")[0]
+                              : "Addis Ababa"}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Title */}
+                      <h2 className="relative z-10 font-display font-bold text-xl sm:text-2xl text-foreground leading-snug mb-3 text-balance transition-colors duration-150 [@media(hover:hover)]:group-hover:text-primary">
+                        {event.title}
+                      </h2>
+
+                      {/* Description */}
+                      <p className="relative z-10 text-sm text-muted-foreground leading-relaxed line-clamp-3 mb-6">
+                        {event.description}
+                      </p>
+                    </div>
+
+                    {/* Coordinates + action */}
+                    <div className="relative z-10 pt-5 border-t border-border/70 space-y-4">
+                      {(timeRange || event.participantCount) && (
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                          {timeRange && (
                             <div className="flex items-center gap-2">
-                              <Clock className="w-4 h-4 text-primary shrink-0" />
-                              <span>{formatTimeRange(event.startDate, event.endDate) || formatDate(event.eventDate).time}</span>
+                              <Clock className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden />
+                              <span className="tabular-nums">{timeRange} EAT</span>
                             </div>
                           )}
-                          {event.location && (
+                          {!!event.participantCount && (
                             <div className="flex items-center gap-2">
-                              <MapPin className="w-4 h-4 text-primary shrink-0" />
-                              <span>{event.location}</span>
-                            </div>
-                          )}
-                          {event.participantCount > 0 && (
-                            <div className="flex items-center gap-2">
-                              <Users className="w-4 h-4 text-primary shrink-0" />
-                              <span>
-                                {formatAttendees(event.participantCount)
-                                  ? t("events.expectedAttendees", "{{count}} Expected Attendees", { count: event.participantCount })
-                                  : ""}
+                              <Users className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden />
+                              <span className="tabular-nums">
+                                {event.participantCount} Expected
                               </span>
                             </div>
                           )}
                         </div>
-                        <Button className="w-full mt-auto h-11 rounded-xl text-sm">
-                          {t("events.learnMore", "Learn More")}
-                        </Button>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5 text-[11px] font-mono text-muted-foreground">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" aria-hidden />
+                          <span>Verified Assembly</span>
+                        </div>
+
+                        <TransitionLink
+                          to="/payment"
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-mono text-xs uppercase tracking-[0.14em] font-semibold transition-[transform,box-shadow] duration-150 ease-out active:scale-[0.97] shrink-0 ${focusRing} [@media(hover:hover)]:hover:shadow-glow`}
+                        >
+                          <span>Support Assembly</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden />
+                        </TransitionLink>
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          
-        </section>
-        )}
-        </main>
-    </>
-             
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

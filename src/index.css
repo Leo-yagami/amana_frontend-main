@@ -139,6 +139,9 @@
   }
 }
 
+html {
+  scrollbar-gutter: stable;
+}
 
 html.lenis, html.lenis body {
   height: auto;
@@ -183,7 +186,7 @@ html.lenis, html.lenis body {
 
   html, body {
     max-width: 100%;
-    overflow-x: hidden;
+    /* overflow-x: hidden; */
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--muted-foreground) / 0.25) transparent;
   }
@@ -344,29 +347,6 @@ html.lenis, html.lenis body {
   .stagger-3 { animation-delay: 0.3s; }
   .stagger-4 { animation-delay: 0.4s; }
   .stagger-5 { animation-delay: 0.5s; }
-
-  /* Profile & Card Stagger Entrance (Emil Kowalski recipe: RECIPES.md #stagger) */
-  .anim-in {
-    opacity: 0;
-    transform: translateY(8px);
-    animation: profileStaggerIn 240ms var(--ease-out) forwards;
-    will-change: opacity, transform;
-  }
-}
-
-@keyframes profileStaggerIn {
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .anim-in {
-    animation: none !important;
-    opacity: 1 !important;
-    transform: none !important;
-  }
 }
 
 @keyframes bar-wipe {
@@ -407,15 +387,21 @@ html.lenis, html.lenis body {
   50% { transform: translateY(-10px); }
 }
 
-/* Global Scroll Lock for Modals (Preserves scroll position without teleporting to top) */
-body.modal-scroll-lock,
-html.modal-scroll-lock,
-body.modal-scroll-lock main,
-html.modal-scroll-lock main,
-body.modal-scroll-lock #root,
-html.modal-scroll-lock #root {
+/* Global Scroll Lock for Modals (Preserves scroll position and scrollbar-gutter without shifting fixed/centered modals) */
+html.modal-scroll-lock:not(:has(.dash2-frame)),
+body.modal-scroll-lock:not(:has(.dash2-frame)),
+html.modal-scroll-lock:not(:has(.dash2-frame)) main,
+html.modal-scroll-lock:not(:has(.dash2-frame)) #root {
   overflow: hidden !important;
   touch-action: none !important;
+}
+html.modal-scroll-lock:has(.dash2-frame) main {
+  touch-action: none !important;
+  overscroll-behavior: none !important;
+}
+html:has(.dash2-frame) body[data-scroll-locked] {
+  margin-right: 0 !important;
+  padding-right: 0 !important;
 }
 
 /* ==========================================================================
@@ -423,3 +409,682 @@ html.modal-scroll-lock #root {
    References: Inversa (Exo Ape) · Social Impact Capital · charity: water
    ========================================================================== */
 
+/* Emil Kowalski In-Form State Transition (/animate & /awwwards-animations) */
+@keyframes authFormEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-auth-form-enter {
+  animation: authFormEnter 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-auth-form-enter {
+    animation: authFadeOnly 140ms ease-out both !important;
+    transform: none !important;
+  }
+  @keyframes authFadeOnly {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+/* ── Classic crossfade transition (login & post-novelty payment/dashboard/logout) ── */
+html.vt-fade::view-transition-group(root) {
+  animation: none !important;
+}
+
+html.vt-fade::view-transition-old(root) {
+  animation: 0.22s cubic-bezier(0.4, 0, 1, 1) both vt-fade-out !important;
+  transform: none !important;
+  mix-blend-mode: normal !important;
+  z-index: 1 !important;
+}
+
+html.vt-fade::view-transition-new(root) {
+  animation: 0.28s cubic-bezier(0, 0, 0.2, 1) both vt-fade-in !important;
+  clip-path: none !important;
+  transform: none !important;
+  mix-blend-mode: normal !important;
+  z-index: 2 !important;
+}
+
+@keyframes vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.vt-fade::view-transition-old(root),
+  html.vt-fade::view-transition-new(root) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ── Emil Kowalski Form Action Button Polish (/emil-design-eng) ─────────────
+   · Explicit transition properties (never `transition: all`)
+   · Color/border/shadow transitions on `ease` (160ms); transform on `--ease-out`
+   · Snappy 90ms tactile press (`scale(0.97)`) and 160ms ease-out release
+   · Hover color changes gated to `(hover: hover) and (pointer: fine)` so touch taps
+     never stick in `:hover`
+   ────────────────────────────────────────────────────────────────────────── */
+.form-btn-primary {
+  background-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  border: 1px solid hsl(var(--primary));
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.22),
+    0 1px 2px hsl(0 0% 0% / 0.14),
+    0 6px 16px -6px hsl(var(--primary) / 0.42);
+  transition-property: background-color, color, border-color, box-shadow, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-primary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, hsl(var(--primary)) 86%, black);
+    border-color: color-mix(in srgb, hsl(var(--primary)) 86%, black);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.26),
+      0 2px 6px hsl(0 0% 0% / 0.18),
+      0 10px 22px -6px hsl(var(--primary) / 0.48);
+  }
+
+  .dark .form-btn-primary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, hsl(var(--primary)) 88%, white);
+    border-color: color-mix(in srgb, hsl(var(--primary)) 88%, white);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.3),
+      0 2px 6px hsl(0 0% 0% / 0.24),
+      0 10px 22px -6px hsl(var(--primary) / 0.5);
+  }
+}
+
+.form-btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: color-mix(in srgb, hsl(var(--primary)) 82%, black);
+  border-color: color-mix(in srgb, hsl(var(--primary)) 82%, black);
+  box-shadow:
+    inset 0 1px 2px hsl(0 0% 0% / 0.18),
+    0 1px 2px hsl(0 0% 0% / 0.12);
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.form-btn-cancel {
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--background) / 0.75);
+  color: hsl(var(--foreground) / 0.85);
+  box-shadow: 0 1px 2px hsl(0 0% 0% / 0.04);
+  transition-property: background-color, color, border-color, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+.dark .form-btn-cancel {
+  border-color: hsl(0 0% 100% / 0.14);
+  background-color: hsl(0 0% 100% / 0.04);
+  color: hsl(var(--foreground) / 0.88);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.04);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-cancel:hover:not(:disabled) {
+    background-color: hsl(var(--muted) / 0.88);
+    border-color: hsl(var(--foreground) / 0.22);
+    color: hsl(var(--foreground));
+  }
+
+  .dark .form-btn-cancel:hover:not(:disabled) {
+    background-color: hsl(0 0% 100% / 0.09);
+    border-color: hsl(0 0% 100% / 0.24);
+    color: hsl(var(--foreground));
+  }
+}
+
+.form-btn-cancel:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: hsl(var(--muted));
+  border-color: hsl(var(--foreground) / 0.26);
+  color: hsl(var(--foreground));
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.dark .form-btn-cancel:active:not(:disabled) {
+  background-color: hsl(0 0% 100% / 0.13);
+  border-color: hsl(0 0% 100% / 0.28);
+  color: hsl(var(--foreground));
+}
+
+.form-btn-secondary {
+  border: 1px solid hsl(var(--primary) / 0.28);
+  background-color: hsl(var(--primary) / 0.1);
+  color: color-mix(in srgb, hsl(var(--primary)) 82%, black);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.12);
+  transition-property: background-color, color, border-color, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+.dark .form-btn-secondary {
+  border-color: hsl(var(--primary) / 0.3);
+  background-color: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.06);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-secondary:hover:not(:disabled) {
+    background-color: hsl(var(--primary) / 0.17);
+    border-color: hsl(var(--primary) / 0.45);
+  }
+
+  .dark .form-btn-secondary:hover:not(:disabled) {
+    background-color: hsl(var(--primary) / 0.2);
+    border-color: hsl(var(--primary) / 0.5);
+  }
+}
+
+.form-btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: hsl(var(--primary) / 0.24);
+  border-color: hsl(var(--primary) / 0.55);
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.form-btn-ghost {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: hsl(var(--muted-foreground));
+  transition-property: background-color, color, border-color, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-ghost:hover:not(:disabled) {
+    background-color: hsl(var(--muted) / 0.72);
+    color: hsl(var(--foreground));
+  }
+
+  .dark .form-btn-ghost:hover:not(:disabled) {
+    background-color: hsl(0 0% 100% / 0.07);
+    color: hsl(var(--foreground));
+  }
+}
+
+.form-btn-ghost:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: hsl(var(--muted));
+  color: hsl(var(--foreground));
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.dark .form-btn-ghost:active:not(:disabled) {
+  background-color: hsl(0 0% 100% / 0.11);
+  color: hsl(var(--foreground));
+}
+
+.form-btn-destructive {
+  background-color: hsl(var(--destructive));
+  color: hsl(var(--destructive-foreground));
+  border: 1px solid hsl(var(--destructive));
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.2),
+    0 1px 2px hsl(0 0% 0% / 0.14),
+    0 6px 16px -6px hsl(var(--destructive) / 0.42);
+  transition-property: background-color, color, border-color, box-shadow, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-destructive:hover:not(:disabled) {
+    background-color: color-mix(in srgb, hsl(var(--destructive)) 88%, black);
+    border-color: color-mix(in srgb, hsl(var(--destructive)) 88%, black);
+    box-shadow:
+      inset 0 1px 0 hsl(0 0% 100% / 0.24),
+      0 2px 6px hsl(0 0% 0% / 0.18),
+      0 10px 22px -6px hsl(var(--destructive) / 0.48);
+  }
+}
+
+.form-btn-destructive:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: color-mix(in srgb, hsl(var(--destructive)) 82%, black);
+  border-color: color-mix(in srgb, hsl(var(--destructive)) 82%, black);
+  box-shadow:
+    inset 0 1px 2px hsl(0 0% 0% / 0.18),
+    0 1px 2px hsl(0 0% 0% / 0.12);
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.form-btn-destructive-outline {
+  border: 1px solid hsl(var(--destructive) / 0.3);
+  background-color: hsl(var(--background) / 0.55);
+  color: hsl(var(--destructive));
+  transition-property: background-color, border-color, color, opacity, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-destructive-outline:hover:not(:disabled) {
+    background-color: hsl(var(--destructive) / 0.1);
+    border-color: hsl(var(--destructive) / 0.48);
+    color: hsl(var(--destructive));
+  }
+}
+
+.form-btn-destructive-outline:active:not(:disabled) {
+  transform: scale(0.97);
+  background-color: hsl(var(--destructive) / 0.16);
+  border-color: hsl(var(--destructive) / 0.55);
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.form-btn-destructive-ghost {
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: hsl(var(--muted-foreground));
+  transition-property: background-color, color, border-color, opacity, transform;
+  transition-duration: 150ms, 150ms, 150ms, 150ms, 150ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-btn-destructive-ghost:hover:not(:disabled) {
+    background-color: hsl(var(--destructive) / 0.1);
+    color: hsl(var(--destructive));
+  }
+}
+
+.form-btn-destructive-ghost:active:not(:disabled) {
+  transform: scale(0.93);
+  background-color: hsl(var(--destructive) / 0.16);
+  color: hsl(var(--destructive));
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 80ms;
+}
+
+.form-collapsible-trigger {
+  transition-property: background-color, transform;
+  transition-duration: 150ms, 160ms;
+  transition-timing-function: ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-collapsible-trigger:hover {
+    background-color: hsl(var(--muted) / 0.45);
+  }
+}
+
+.form-collapsible-trigger:active {
+  transform: scale(0.99);
+  transition-duration: 120ms, 90ms;
+}
+
+.form-combobox-trigger {
+  border: 1px solid hsl(var(--input));
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .form-combobox-trigger:hover:not(:disabled) {
+    background-color: hsl(var(--muted) / 0.45);
+    border-color: hsl(var(--foreground) / 0.22);
+  }
+}
+
+.form-combobox-trigger[aria-expanded="true"] {
+  border-color: hsl(var(--ring));
+}
+
+.form-combobox-trigger[aria-invalid="true"] {
+  border-color: hsl(var(--destructive));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-btn-primary,
+  .form-btn-cancel,
+  .form-btn-secondary,
+  .form-btn-ghost,
+  .form-btn-destructive,
+  .form-btn-destructive-outline,
+  .form-btn-destructive-ghost,
+  .form-collapsible-trigger {
+    transition-property: background-color, color, border-color, opacity;
+    transition-duration: 140ms;
+  }
+
+  .form-btn-primary:active:not(:disabled),
+  .form-btn-cancel:active:not(:disabled),
+  .form-btn-secondary:active:not(:disabled),
+  .form-btn-ghost:active:not(:disabled),
+  .form-btn-destructive:active:not(:disabled),
+  .form-btn-destructive-outline:active:not(:disabled),
+  .form-btn-destructive-ghost:active:not(:disabled),
+  .form-collapsible-trigger:active {
+    transform: none;
+  }
+}
+
+/* ── Donors1 Card & Filter Interactions (/emil-design-eng) ──────────────────
+   · Never transition transform at rest on .donor-card-surface so GSAP reveals
+     run uncontested; apply snappy press only during :active.
+   · Gate hover effects to (hover: hover) and (pointer: fine) so mobile touch
+     taps never stick in :hover.
+   ────────────────────────────────────────────────────────────────────────── */
+.donor-card-surface {
+  transition-property: background-color, border-color;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+.donor-card-glow {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.donor-card-surface:active:not(:has(.actions-area:active)) {
+  transform: scale(0.988);
+  transition-property: background-color, border-color, transform;
+  transition-duration: 160ms, 160ms, 90ms;
+  transition-timing-function: ease, ease, var(--ease-out);
+}
+
+.donor-action-btn {
+  transition-property: background-color, color, transform;
+  transition-duration: 150ms, 150ms, 150ms;
+  transition-timing-function: ease, ease, var(--ease-out);
+}
+
+.donor-action-btn:active {
+  transform: scale(0.93);
+  transition-duration: 120ms, 120ms, 80ms;
+}
+
+.donor-filter-pill {
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: 150ms, 150ms, 150ms, 150ms;
+  transition-timing-function: ease, ease, ease, var(--ease-out);
+}
+
+.donor-filter-pill:active {
+  transform: scale(0.97);
+  transition-duration: 120ms, 120ms, 120ms, 80ms;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .donor-card-surface:hover {
+    background-color: hsl(var(--background) / 0.35);
+    border-color: hsl(var(--border) / 0.3);
+  }
+
+  .donor-card-surface:hover .donor-card-glow {
+    opacity: 1;
+  }
+
+  .donor-action-btn[data-intent="donate"]:hover {
+    color: #0D9488;
+    background-color: rgb(13 148 136 / 0.12);
+  }
+
+  .donor-action-btn[data-intent="edit"]:hover {
+    color: hsl(var(--foreground));
+    background-color: hsl(var(--background) / 0.45);
+  }
+
+  .donor-action-btn[data-intent="delete"]:hover {
+    color: hsl(var(--destructive));
+    background-color: hsl(var(--destructive) / 0.12);
+  }
+
+  .donor-filter-pill[aria-pressed="false"]:hover {
+    border-color: hsl(var(--border) / 0.35);
+    color: hsl(var(--foreground) / 0.85);
+  }
+}
+
+/* ── Donors1 Clear button symmetric CSS slide-in / slide-back (/animate) ──── */
+.donor-clear-slot {
+  display: grid;
+  grid-template-columns: 0fr;
+  margin-left: -0.625rem;
+  pointer-events: none;
+  transition-property: grid-template-columns, margin-left;
+  transition-duration: 250ms;
+  transition-timing-function: var(--ease-in-out);
+}
+
+.donor-clear-slot[data-open="true"] {
+  grid-template-columns: 1fr;
+  margin-left: 0;
+  pointer-events: auto;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.donor-clear-slot__inner {
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+  transform: scale(0.95);
+  transform-origin: right center;
+  transition-property: opacity, transform;
+  transition-duration: 210ms, 240ms;
+  transition-timing-function: ease, var(--ease-in-out);
+}
+
+.donor-clear-slot[data-open="true"] .donor-clear-slot__inner {
+  opacity: 1;
+  transform: scale(1);
+  transition-duration: 200ms, 240ms;
+  transition-timing-function: ease, var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .donor-card-surface,
+  .donor-action-btn,
+  .donor-filter-pill {
+    transition-property: background-color, border-color, color;
+    transition-duration: 140ms;
+  }
+
+  .donor-clear-slot {
+    transition: none;
+  }
+
+  .donor-clear-slot__inner {
+    transform: none;
+    transition: opacity 180ms ease;
+  }
+
+  .donor-card-surface:active:not(:has(.actions-area:active)),
+  .donor-action-btn:active,
+  .donor-filter-pill:active {
+    transform: none;
+  }
+}
+
+/* ── FormActionsBar morphing autosave bento tile (/emil-design-eng & /animate) */
+.form-draft-label {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  margin-left: 0;
+  opacity: 0;
+  transition-property: grid-template-columns, margin-left, opacity;
+  transition-duration: 280ms, 280ms, 150ms;
+  transition-timing-function: var(--ease-in-out), var(--ease-in-out), ease-out;
+}
+
+.form-draft-label[data-expanded="true"] {
+  grid-template-columns: 1fr;
+  margin-left: 0.375rem;
+  opacity: 1;
+  transition-duration: 240ms, 240ms, 200ms;
+  transition-timing-function: var(--ease-out), var(--ease-out), ease-out;
+}
+
+.form-draft-label__inner {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .form-draft-label {
+    grid-template-columns: 1fr;
+    margin-left: 0.375rem;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-draft-label {
+    transition-property: opacity;
+    transition-duration: 150ms;
+  }
+}
+
+/* ── EventProfile1 & Event Modals Interactive Controls (/emil-design-eng) ───
+   · Never transition transform at rest on .event-interactive-row so GSAP
+     entrances run uncontested; apply crisp 90ms press only during :active.
+   · Gate hover highlights behind (hover: hover) and (pointer: fine).
+   ────────────────────────────────────────────────────────────────────────── */
+.event-tab-pill {
+  transition-property: background-color, border-color, color, box-shadow, transform;
+  transition-duration: 160ms, 160ms, 160ms, 160ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, var(--ease-out);
+}
+
+.event-tab-pill:active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 120ms, 120ms, 120ms, 120ms, 90ms;
+}
+
+.event-interactive-row {
+  transition-property: background-color, border-color, color;
+  transition-duration: 160ms;
+  transition-timing-function: ease;
+}
+
+.event-interactive-row:active {
+  transform: scale(0.99);
+  transition-property: background-color, border-color, color, transform;
+  transition-duration: 140ms, 140ms, 140ms, 90ms;
+  transition-timing-function: ease, ease, ease, var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .event-tab-pill[data-active="false"]:hover {
+    background-color: hsl(var(--muted) / 0.55);
+    border-color: hsl(var(--foreground) / 0.2);
+    color: hsl(var(--foreground));
+  }
+
+  .event-interactive-row[data-selected="false"]:hover {
+    background-color: hsl(var(--muted) / 0.4);
+    color: hsl(var(--foreground));
+  }
+
+  .event-interactive-row[data-clickable="true"]:hover {
+    background-color: hsl(var(--muted) / 0.35);
+    border-color: hsl(var(--border) / 0.65);
+  }
+
+  .family-member-card:hover {
+    background-color: hsl(var(--background) / 0.45);
+    border-color: hsl(var(--border) / 0.4);
+    transform: scale(1.02);
+    transition-property: background-color, border-color, transform;
+    transition-duration: 160ms, 160ms, 180ms;
+    transition-timing-function: ease, ease, var(--ease-out);
+  }
+}
+
+.family-member-card {
+  transition-property: background-color, border-color;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+.family-member-card:active {
+  transform: scale(0.97);
+  transition-property: background-color, border-color, transform;
+  transition-duration: 140ms, 140ms, 90ms;
+  transition-timing-function: ease, ease, var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .event-tab-pill,
+  .event-interactive-row,
+  .family-member-card {
+    transition-property: background-color, border-color, color;
+    transition-duration: 140ms;
+  }
+
+  .event-tab-pill:active:not(:disabled),
+  .event-interactive-row:active,
+  .family-member-card:active,
+  .family-member-card:hover {
+    transform: none;
+  }
+}
+
+/* ── UserManagement Clean State Handoff Transitions (/emil-design-eng) ──── */
+@keyframes um-badge-settle {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.um-badge-settle {
+  animation: um-badge-settle 220ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes um-badge-settle {
+    0% {
+      opacity: 0.5;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+  .um-badge-settle {
+    animation-duration: 140ms;
+  }
+}

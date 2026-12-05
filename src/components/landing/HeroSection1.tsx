@@ -53,7 +53,7 @@ export default function HeroSection() {
     <section className="relative overflow-hidden flex items-center min-h-[88svh] sm:min-h-[80svh] pt-24 pb-16 sm:pt-28 sm:pb-20">
       <div className="absolute inset-0 z-0">
         <img
-          src="https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?w=1800&auto=format&fit=crop&q=80"
+          src="https://9wj4770bvivdgay1.public.blob.vercel-storage.com/assets/hero/1488521787991-ed7bbaae773c-blibOcPXSohL2szxIA7sxa994D9FM2.jpg"
           alt={t("hero.imageAlt", "Making an impact in our community")}
           decoding="async"
           fetchpriority="high"

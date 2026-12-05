@@ -112,7 +112,7 @@ export const FamilyMoreFiltersContent: React.FC<FamilyMoreFiltersContentProps> =
                   onFilterChange("classification", isSelected ? undefined : key)
                 }
                 className={cn(
-                  "flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs text-left transition-all",
+                  "flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs text-left active:scale-[0.97] transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
                   isSelected
                     ? activeClasses
                     : "border-border/60 bg-muted/20 hover:bg-muted/50 text-muted-foreground hover:text-foreground"
@@ -182,7 +182,7 @@ export const FamilyMoreFiltersContent: React.FC<FamilyMoreFiltersContentProps> =
                   onFilterChange("familySizeRange", key === "all" ? undefined : key)
                 }
                 className={cn(
-                  "py-1 px-1.5 rounded-lg text-xs font-medium text-center transition-all",
+                  "py-1 px-1.5 rounded-lg text-xs font-medium text-center active:scale-[0.97] transition-[background-color,color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
                   isSelected
                     ? "bg-background text-foreground shadow-xs font-semibold"
                     : "text-muted-foreground hover:text-foreground"

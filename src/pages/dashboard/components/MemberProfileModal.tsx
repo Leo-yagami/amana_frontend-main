@@ -48,6 +48,7 @@ import {
 import { cn } from "@/lib/utils";
 import FamilyClassificationBadge from "@/components/FamilyClassificationBadge";
 import ImageUpload from "@/components/ImageUpload";
+import { SheetHandle } from "./verification/FamilyVerificationModal";
 import { useHaptics } from "@/hooks/use-haptics";
 import { useToast } from "@/hooks/use-toast";
 
@@ -194,43 +195,46 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
     }
   };
 
-  const renderContent = () => {
+  const renderBody = () => {
     if (mode === "edit") {
       return (
-        <form onSubmit={handleSave} className="space-y-4 pt-1 animate-in fade-in-50 duration-200">
+        <form
+          id="member-edit-form"
+          onSubmit={handleSave}
+          className="space-y-4 animate-in fade-in-0 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none"
+        >
           {validationError && (
-            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs font-medium">
+            <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs font-medium">
               {validationError}
             </div>
           )}
 
-          {/* Photo & Name Row */}
-          <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-            <div className="shrink-0">
-              <ImageUpload
-                label="Photo"
-                value={formData.photoUrl}
-                onChange={(url) => setFormData({ ...formData, photoUrl: url })}
-                disabled={saving}
-              />
-            </div>
-            <div className="flex-1 w-full space-y-1.5">
-              <Label htmlFor="memEditName" className="text-xs font-semibold">
-                Full Legal Name *
-              </Label>
-              <Input
-                id="memEditName"
-                value={formData.fullName}
-                onChange={(e) => {
-                  setFormData({ ...formData, fullName: e.target.value });
-                  if (validationError) setValidationError(null);
-                }}
-                placeholder="e.g. Fatima Ahmed"
-                disabled={saving}
-                className="h-10 text-sm rounded-xl"
-                autoFocus
-              />
-            </div>
+          {/* Full Legal Name */}
+          <div className="space-y-1.5">
+            <Label htmlFor="memEditName" className="text-xs font-semibold">
+              Full Legal Name *
+            </Label>
+            <Input
+              id="memEditName"
+              value={formData.fullName}
+              onChange={(e) => {
+                setFormData({ ...formData, fullName: e.target.value });
+                if (validationError) setValidationError(null);
+              }}
+              placeholder="e.g. Fatima Ahmed"
+              disabled={saving}
+              className="h-10 text-sm rounded-xl transition-[border-color,box-shadow,background-color] duration-150 ease-out"
+            />
+          </div>
+
+          {/* Photo */}
+          <div className="rounded-2xl bg-muted/15 border border-border/40 p-3">
+            <ImageUpload
+              label="Photo"
+              value={formData.photoUrl}
+              onChange={(url) => setFormData({ ...formData, photoUrl: url })}
+              disabled={saving}
+            />
           </div>
 
           {/* Age Group, Exact Age, Gender Grid */}
@@ -249,7 +253,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 }
                 disabled={saving}
               >
-                <SelectTrigger id="memEditAgeGroup" className="h-9 text-xs rounded-xl">
+                <SelectTrigger id="memEditAgeGroup" className="h-10 text-sm sm:text-xs rounded-xl">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="text-xs">
@@ -265,13 +269,14 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               <Input
                 id="memEditExactAge"
                 type="number"
+                inputMode="numeric"
                 min="0"
                 max="130"
                 value={formData.age}
                 onChange={(e) => setFormData({ ...formData, age: e.target.value })}
                 placeholder="Years"
                 disabled={saving}
-                className="h-9 text-xs rounded-xl"
+                className="h-10 text-sm sm:text-xs rounded-xl tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none transition-[border-color,box-shadow,background-color] duration-150 ease-out"
               />
             </div>
 
@@ -282,7 +287,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onValueChange={(val) => setFormData({ ...formData, gender: val })}
                 disabled={saving}
               >
-                <SelectTrigger id="memEditGender" className="h-9 text-xs rounded-xl">
+                <SelectTrigger id="memEditGender" className="h-10 text-sm sm:text-xs rounded-xl">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="text-xs">
@@ -295,7 +300,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
           </div>
 
           {/* Relationship & Head of Family */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-muted/20 border border-border/40">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-muted/20 border border-border/40">
             <div className="space-y-1.5">
               <Label htmlFor="memEditRel" className="text-xs font-semibold">Relationship to Head</Label>
               <Select
@@ -303,7 +308,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onValueChange={(val) => setFormData({ ...formData, relationshipToHead: val })}
                 disabled={saving}
               >
-                <SelectTrigger id="memEditRel" className="h-9 text-xs rounded-xl">
+                <SelectTrigger id="memEditRel" className="h-10 text-sm sm:text-xs rounded-xl">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="text-xs">
@@ -317,12 +322,12 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               </Select>
             </div>
 
-            <div className="flex items-center justify-between pt-3 sm:pt-4">
-              <div className="space-y-0.5">
+            <div className="flex items-center justify-between gap-3 pt-1 sm:pt-4">
+              <div className="space-y-0.5 min-w-0">
                 <Label htmlFor="memEditIsHead" className="text-xs font-semibold cursor-pointer">
                   Designate Household Head
                 </Label>
-                <p className="text-[11px] text-muted-foreground">Makes this member primary contact.</p>
+                <p className="text-[11px] text-muted-foreground leading-snug">Makes this member primary contact.</p>
               </div>
               <Switch
                 id="memEditIsHead"
@@ -341,8 +346,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
           {/* Orphan Condition (Child/Teen) */}
           {formData.ageGroup !== "adult" && (
-            <div className="p-3 rounded-xl bg-blue-500/5 border border-blue-500/20 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-3.5 rounded-2xl bg-blue-500/5 border border-blue-500/20 space-y-3">
+              <div className="flex items-center justify-between gap-3">
                 <div>
                   <Label htmlFor="memEditOrphan" className="text-xs font-semibold text-blue-600 dark:text-blue-400">
                     Orphan Status
@@ -372,7 +377,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                     onValueChange={(val) => setFormData({ ...formData, orphanType: val, memberClassification: "orphan" })}
                     disabled={saving}
                   >
-                    <SelectTrigger id="memEditOrphanType" className="h-9 text-xs rounded-xl">
+                    <SelectTrigger id="memEditOrphanType" className="h-10 text-sm sm:text-xs rounded-xl">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="text-xs">
@@ -395,7 +400,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onValueChange={(val) => setFormData({ ...formData, memberClassification: val === "none" ? "" : val })}
                 disabled={saving}
               >
-                <SelectTrigger id="memEditClass" className="h-9 text-xs rounded-xl">
+                <SelectTrigger id="memEditClass" className="h-10 text-sm sm:text-xs rounded-xl">
                   <SelectValue placeholder="None" />
                 </SelectTrigger>
                 <SelectContent className="text-xs">
@@ -430,7 +435,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, educationStatus: e.target.value })}
                 placeholder="e.g. Primary, High School"
                 disabled={saving}
-                className="h-9 text-xs rounded-xl"
+                className="h-10 text-sm sm:text-xs rounded-xl transition-[border-color,box-shadow,background-color] duration-150 ease-out"
               />
             </div>
             <div className="space-y-1.5">
@@ -441,7 +446,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, healthStatus: e.target.value })}
                 placeholder="e.g. Healthy, Diabetes"
                 disabled={saving}
-                className="h-9 text-xs rounded-xl"
+                className="h-10 text-sm sm:text-xs rounded-xl transition-[border-color,box-shadow,background-color] duration-150 ease-out"
               />
             </div>
           </div>
@@ -456,7 +461,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
                 onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
                 placeholder="e.g. Day Laborer, Trader"
                 disabled={saving}
-                className="h-9 text-xs rounded-xl"
+                className="h-10 text-sm sm:text-xs rounded-xl transition-[border-color,box-shadow,background-color] duration-150 ease-out"
               />
             </div>
             <div className="space-y-1.5">
@@ -464,12 +469,13 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               <Input
                 id="memEditIncome"
                 type="number"
+                inputMode="numeric"
                 min="0"
                 value={formData.monthlyIncome}
                 onChange={(e) => setFormData({ ...formData, monthlyIncome: e.target.value })}
                 placeholder="e.g. 3000"
                 disabled={saving}
-                className="h-9 text-xs rounded-xl"
+                className="h-10 text-sm sm:text-xs rounded-xl tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none transition-[border-color,box-shadow,background-color] duration-150 ease-out"
               />
             </div>
           </div>
@@ -484,41 +490,8 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               placeholder="Internal notes regarding special care or schooling..."
               disabled={saving}
-              className="text-xs rounded-xl resize-none"
+              className="text-sm sm:text-xs rounded-xl resize-none transition-[border-color,box-shadow,background-color] duration-150 ease-out"
             />
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/40">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setMode("view");
-                setValidationError(null);
-              }}
-              disabled={saving}
-              className="h-9 rounded-xl text-xs"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={saving}
-              className="h-9 rounded-xl text-xs font-semibold active:scale-[0.98] transition-transform"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <Save className="w-3.5 h-3.5 mr-1.5" />
-                  Save Changes
-                </>
-              )}
-            </Button>
           </div>
         </form>
       );
@@ -526,7 +499,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
     // Default View Mode
     return (
-      <div className="space-y-5 animate-in fade-in-50 duration-200">
+      <div className="space-y-5 animate-in fade-in-0 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none">
         {/* Header Profile Card */}
         <div className="flex items-center gap-4 p-4 rounded-2xl bg-muted/25 border border-border/40">
           <div className="w-16 h-16 rounded-2xl overflow-hidden bg-background/50 border border-border/50 flex items-center justify-center shrink-0 shadow-xs">
@@ -555,7 +528,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               {formData.age && (
                 <>
                   <span>•</span>
-                  <span className="font-semibold text-foreground">{formData.age} years</span>
+                  <span className="font-semibold text-foreground tabular-nums">{formData.age} years</span>
                 </>
               )}
             </p>
@@ -614,7 +587,7 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               <DollarSign className="w-3.5 h-3.5 text-emerald-500" />
               Monthly Income
             </span>
-            <p className="font-semibold text-foreground truncate">
+            <p className="font-semibold text-foreground truncate tabular-nums">
               {formData.monthlyIncome ? `${Number(formData.monthlyIncome).toLocaleString()} ETB` : "0 ETB"}
             </p>
           </div>
@@ -627,29 +600,73 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
             <p className="text-foreground leading-relaxed whitespace-pre-wrap">{formData.notes}</p>
           </div>
         )}
+      </div>
+    );
+  };
 
-        {/* Footer Actions */}
-        <div className="flex items-center justify-between pt-2 border-t border-border/40">
+  const renderFooter = () => {
+    if (mode === "edit") {
+      return (
+        <div className="shrink-0 flex items-center justify-end gap-2.5 border-t border-border/40 bg-card/95 px-5 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-4">
           <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground"
+            type="button"
+            variant="plain"
+            onClick={() => {
+              setMode("view");
+              setValidationError(null);
+            }}
+            disabled={saving}
+            className="form-btn-cancel h-10 sm:h-9 px-4 rounded-xl text-xs font-medium touch-manipulation"
           >
-            Close
+            Cancel
           </Button>
-
-          {canEdit && (
-            <Button
-              size="sm"
-              onClick={() => setMode("edit")}
-              className="h-9 px-4 text-xs font-semibold rounded-xl active:scale-[0.98] transition-transform"
-            >
-              <Edit2 className="w-3.5 h-3.5 mr-1.5" />
-              Edit Member
-            </Button>
-          )}
+          <Button
+            type="submit"
+            form="member-edit-form"
+            variant="plain"
+            disabled={saving}
+            className="form-btn-primary h-10 sm:h-9 px-4 rounded-xl text-xs font-semibold touch-manipulation"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              <>
+                <Save className="w-3.5 h-3.5 mr-1.5" />
+                Save Changes
+              </>
+            )}
+          </Button>
         </div>
+      );
+    }
+
+    return (
+      <div className="shrink-0 flex items-center justify-between gap-2.5 border-t border-border/40 bg-card/95 px-5 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:py-4">
+        <Button
+          type="button"
+          variant="plain"
+          size="sm"
+          onClick={() => onOpenChange(false)}
+          className="form-btn-ghost h-10 sm:h-9 px-3.5 rounded-xl text-xs touch-manipulation"
+        >
+          Close
+        </Button>
+
+        {canEdit && (
+          <Button
+            type="button"
+            variant="plain"
+            size="sm"
+            onClick={() => setMode("edit")}
+            className="form-btn-primary h-10 sm:h-9 px-4 rounded-xl text-xs font-semibold touch-manipulation"
+          >
+            <Edit2 className="w-3.5 h-3.5 mr-1.5" />
+            Edit Member
+          </Button>
+        )}
       </div>
     );
   };
@@ -660,10 +677,11 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="bottom"
-          className="rounded-t-3xl border-t border-border/60 p-5 max-h-[90svh] overflow-y-auto overscroll-contain"
+          className="rounded-t-3xl border-t border-border/60 p-0 max-h-[92svh] flex flex-col overflow-hidden [&>button]:hidden"
           data-lenis-prevent
         >
-          <SheetHeader className="text-left pb-3">
+          <SheetHandle onClose={() => onOpenChange(false)} />
+          <SheetHeader className="shrink-0 text-left px-5 pt-1 pb-3 border-b border-border/40">
             <SheetTitle className="text-base font-bold">
               {mode === "edit" ? "Edit Household Member" : "Member Profile"}
             </SheetTitle>
@@ -671,7 +689,13 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
               {mode === "edit" ? "Update member socio-economic record." : "Household demographic and support details."}
             </SheetDescription>
           </SheetHeader>
-          {renderContent()}
+          <div
+            data-lenis-prevent
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {renderBody()}
+          </div>
+          {renderFooter()}
         </SheetContent>
       </Sheet>
     );
@@ -680,8 +704,11 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
   // Desktop Centered Dialog
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg p-6 rounded-2xl border-border/60 bg-card/95 backdrop-blur-xl shadow-2xl">
-        <DialogHeader className="text-left pb-2">
+      <DialogContent
+        data-lenis-prevent
+        className="max-w-lg w-[calc(100vw-2rem)] p-0 gap-0 rounded-2xl border-border/60 bg-card/95 backdrop-blur-xl shadow-2xl flex flex-col overflow-hidden max-h-[min(88dvh,760px)]"
+      >
+        <DialogHeader className="shrink-0 text-left px-6 pt-5 pb-3.5 border-b border-border/40">
           <DialogTitle className="text-lg font-bold tracking-tight">
             {mode === "edit" ? "Edit Household Member" : "Member Profile"}
           </DialogTitle>
@@ -689,7 +716,13 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
             {mode === "edit" ? "Update member socio-economic record." : "Household demographic and welfare assessment details."}
           </DialogDescription>
         </DialogHeader>
-        {renderContent()}
+        <div
+          data-lenis-prevent
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {renderBody()}
+        </div>
+        {renderFooter()}
       </DialogContent>
     </Dialog>
   );

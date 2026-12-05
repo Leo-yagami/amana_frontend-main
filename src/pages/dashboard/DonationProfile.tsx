@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/card";
 import { donationApi, donationVerificationApi } from "@/services/api.service";
 import { downloadReceiptPdf } from "@/lib/exportDonationPdf";
+import { isChapaDonation, hasManualReceipt, resolveReceiptUrl } from "@/utils/donationReceipt";
 import { useToast } from "@/hooks/use-toast";
 import {
   DollarSign,
@@ -197,14 +198,11 @@ const ReceiptContent = ({ donation, id }: { donation: any; id?: string }) => {
   // receiptType may be missing on older records (it wasn't always persisted),
   // so infer it: source/receiptType "chapa" or an absolute http(s) URL is a
   // Chapa donation, anything else is a manual upload.
-  const isChapa =
-    donation.source === "chapa" ||
-    donation.receiptType === "chapa" ||
-    (typeof donation.receiptUrl === "string" && donation.receiptUrl.startsWith("http"));
+  const isChapa = isChapaDonation(donation);
   // Chapa donations always have an (internal) receipt available, even when Chapa
   // didn't return a hosted URL (e.g. test mode).
   const hasReceipt = isChapa || !!donation.receiptUrl;
-  const isManual = !isChapa && !!donation.receiptUrl;
+  const isManual = hasManualReceipt(donation);
 
   const handleFile = (file: File) => {
     if (file.size > 10 * 1024 * 1024) {

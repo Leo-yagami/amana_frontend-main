@@ -312,7 +312,25 @@ function processRows(
     const regRaw = norm(pick(row, "Registration Type", "Registration Status")).toLowerCase();
     const description = norm(pick(row, "Description")) || undefined;
     const notes = norm(pick(row, "Notes")) || undefined;
+    // PREVIOUS:
+    // const address = norm(pick(row, "Address")) || undefined;
+    // const housingStatus = norm(pick(row, "Housing Status")).toLowerCase();
     const address = norm(pick(row, "Address")) || undefined;
+    const subCity = norm(pick(row, "Sub-city", "SubCity", "Sub City"));
+    const woreda = norm(pick(row, "Woreda"));
+    const landmark = norm(pick(row, "Landmark"));
+    const zone = norm(pick(row, "Zone", "Ketena"));
+    const block = norm(pick(row, "Block"));
+    const houseNumber = norm(pick(row, "House No", "House Number"));
+    const localMosque = norm(pick(row, "Local Mosque", "Mosque"));
+    const addressDetails: Record<string, string> = {};
+    if (subCity) addressDetails.subCity = subCity;
+    if (woreda) addressDetails.woreda = woreda;
+    if (landmark) addressDetails.landmark = landmark;
+    if (zone) addressDetails.zone = zone;
+    if (block) addressDetails.block = block;
+    if (houseNumber) addressDetails.houseNumber = houseNumber;
+    if (localMosque) addressDetails.localMosque = localMosque;
     const housingStatus = norm(pick(row, "Housing Status")).toLowerCase();
     const rentAmount = Number(pick(row, "Monthly Rent (ETB)")) || 0;
     const classificationRaw = splitList(pick(row, "Family Classification"));
@@ -358,6 +376,7 @@ function processRows(
       description,
       notes,
       address,
+      addressDetails: Object.keys(addressDetails).length > 0 ? addressDetails : undefined,
       familyClassification,
       members: [],
       errors,
@@ -456,6 +475,7 @@ function processRows(
       primaryPhone: family.phone ? family.phone.replace(/\s+/g, "") : undefined,
       secondaryPhone: family.secondaryPhone ? family.secondaryPhone.replace(/\s+/g, "") : undefined,
       address: family.address,
+      addressDetails: family.addressDetails,
       housingStatus: family.housingStatus,
       monthlyRentAmount: family.monthlyRentAmount,
       urgencyLevel: family.urgency,

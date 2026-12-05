@@ -150,6 +150,7 @@ export default function DocumentUpload({
                 size="icon"
                 onClick={() => removeDocument(index)}
                 disabled={disabled}
+                className="shrink-0 h-8 w-8 rounded-full text-muted-foreground hover:text-destructive active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-out"
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -158,7 +159,7 @@ export default function DocumentUpload({
         </div>
       )}
 
-      <div className="flex flex-col gap-2 p-3 border rounded-lg">
+      <div className="flex flex-col gap-2.5 p-3 sm:p-3.5 border rounded-xl bg-muted/10">
         <Input
           placeholder={t("documentUpload.titlePlaceholder")}
           value={newTitle}
@@ -170,22 +171,22 @@ export default function DocumentUpload({
         <div className="flex gap-2">
           <Button
             type="button"
-            variant={mode === "url" ? "default" : "outline"}
+            variant="plain"
             size="sm"
             onClick={() => setMode("url")}
             disabled={disabled || uploading}
-            className="flex-1"
+            className={`flex-1 rounded-xl h-9 ${mode === "url" ? "form-btn-primary" : "form-btn-cancel"}`}
           >
             <Link className="h-4 w-4 mr-1" />
             {t("documentUpload.url")}
           </Button>
           <Button
             type="button"
-            variant={mode === "file" ? "default" : "outline"}
+            variant="plain"
             size="sm"
             onClick={() => setMode("file")}
             disabled={disabled || uploading}
-            className="flex-1"
+            className={`flex-1 rounded-xl h-9 ${mode === "file" ? "form-btn-primary" : "form-btn-cancel"}`}
           >
             <Upload className="h-4 w-4 mr-1" />
             {t("documentUpload.file")}
@@ -193,7 +194,7 @@ export default function DocumentUpload({
         </div>
 
         {mode === "url" ? (
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <Input
               placeholder={t("documentUpload.urlPlaceholder")}
               value={newUrl}
@@ -203,9 +204,10 @@ export default function DocumentUpload({
             />
             <Button
               type="button"
-              variant="outline"
+              variant="plain"
               onClick={addDocumentByUrl}
               disabled={disabled || uploading || !newTitle.trim() || !newUrl.trim()}
+              className="form-btn-secondary rounded-xl h-10 sm:h-9 px-4"
             >
               <Plus className="h-4 w-4 mr-1" />
               {t("common.add")}

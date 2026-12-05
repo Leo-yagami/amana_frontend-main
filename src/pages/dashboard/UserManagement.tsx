@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useMemo, useRef, useLayoutEffect, useEffect } from "react";
+import gsap from "gsap";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "@/services/api.service";
 import type { AdminUser, AuditLogEntry, Role } from "@/types/api";
 import { useToast } from "@/hooks/use-toast";
@@ -54,23 +56,256 @@ import {
 import { format, subDays, subMonths, startOfDay, isAfter } from "date-fns";
 import { useHaptics } from "@/hooks/use-haptics";
 import { HoldToDeleteModal } from "@/pages/dashboard/components/HoldToDeleteModal";
+import { cn } from "@/lib/utils";
+
+// const USERS_CACHE_KEY = "amana_admin_users_cache_v1";
+// const LOGS_CACHE_KEY = "amana_admin_logs_cache_v1";
+
+const USERS_CACHE_KEY = "amana_admin_users_cache_v2";
+const LOGS_CACHE_KEY = "amana_admin_logs_cache_v2";
+
+interface CacheWrapper<T> {
+  data: T;
+  timestamp: number;
+}
+
+const toArray = <T,>(value: unknown, keys: string[] = []): T[] => {
+  if (Array.isArray(value)) return value as T[];
+  for (const k of keys) {
+    const nested = (value as any)?.[k];
+    if (Array.isArray(nested)) return nested as T[];
+  }
+  return [];
+};
+
+type RecordTransitionPhase = "pending" | "settling" | "leaving";
+type RecordTransitionIntent = "disabling" | "enabling" | "deleting" | "restoring" | "purging" | "role";
+
+interface RecordTransition {
+  phase: RecordTransitionPhase;
+  intent: RecordTransitionIntent;
+  label: string;
+}
+
+const getUserRowKey = (user: AdminUser): string => (user as any)._id || user.id;
+
+const getTransitionToneClass = (intent: RecordTransitionIntent): string => {
+  switch (intent) {
+    case "enabling":
+    case "restoring":
+      return "bg-emerald-500/12 text-emerald-600 dark:text-emerald-300 border-emerald-500/25";
+    case "deleting":
+    case "purging":
+      return "bg-destructive/12 text-destructive border-destructive/25";
+    case "disabling":
+      return "bg-amber-500/12 text-amber-600 dark:text-amber-300 border-amber-500/25";
+    case "role":
+    default:
+      return "bg-primary/12 text-primary border-primary/25";
+  }
+};
+
+const getRowTransitionClasses = (transition?: RecordTransition): string => {
+  if (!transition) return "";
+  if (transition.phase === "pending") {
+    return "opacity-75 pointer-events-none bg-muted/25 dark:bg-muted/15";
+  }
+  if (transition.phase === "leaving") {
+    return "opacity-0 scale-[0.985] pointer-events-none motion-reduce:scale-100";
+  }
+  switch (transition.intent) {
+    case "enabling":
+    case "restoring":
+      return "bg-emerald-500/[0.06] dark:bg-emerald-500/[0.08]";
+    case "deleting":
+    case "purging":
+      return "bg-destructive/[0.05] dark:bg-destructive/[0.08]";
+    case "disabling":
+      return "bg-amber-500/[0.06] dark:bg-amber-500/[0.08]";
+    case "role":
+    default:
+      return "bg-primary/[0.05] dark:bg-primary/[0.07]";
+  }
+};
+
+const renderTransitionPill = (transition: RecordTransition) => (
+  <span
+    className={cn(
+      "um-badge-settle inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap tabular-nums",
+      getTransitionToneClass(transition.intent),
+    )}
+  >
+    {transition.phase === "pending" ? (
+      <Loader2 className="w-3 h-3 animate-spin shrink-0" style={{ animationDuration: "0.65s" }} />
+    ) : (
+      <CheckCircle2 className="w-3 h-3 shrink-0" />
+    )}
+    <span>{transition.label}</span>
+  </span>
+);
+
+const readCachedUsers = (): CacheWrapper<AdminUser[]> | null => {
+  try {
+    const raw = localStorage.getItem(USERS_CACHE_KEY);
+    // return raw ? JSON.parse(raw) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && Array.isArray(parsed.data) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCachedUsers = (data: AdminUser[]) => {
+  try {
+    localStorage.setItem(
+      USERS_CACHE_KEY,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  } catch {}
+};
+
+const readCachedLogs = (): CacheWrapper<AuditLogEntry[]> | null => {
+  try {
+    const raw = localStorage.getItem(LOGS_CACHE_KEY);
+    // return raw ? JSON.parse(raw) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && Array.isArray(parsed.data) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCachedLogs = (data: AuditLogEntry[]) => {
+  try {
+    localStorage.setItem(
+      LOGS_CACHE_KEY,
+      JSON.stringify({ data, timestamp: Date.now() })
+    );
+  } catch {}
+};
 
 const UserManagement: React.FC = () => {
-  const [users, setUsers] = useState<AdminUser[]>([]);
-  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
-  const [isLoadingUsers, setIsLoadingUsers] = useState(true);
-  const [isLoadingLogs, setIsLoadingLogs] = useState(true);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const haptics = useHaptics();
+  const { user: currentUser } = useAuth();
+  const { isSuperAdmin, isAdmin, canEditUser } = usePermission();
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  const hasAnimatedRef = useRef(false);
+
+  const cachedUsersWrapper = useMemo(readCachedUsers, []);
+  const cachedLogsWrapper = useMemo(readCachedLogs, []);
+
+  // Unified 5-minute stale configuration for caching across page navigations and reloads
+  const staleConfig = {
+    staleTime: 5 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
+  };
+
+  // Queries with 5-minute cache and localStorage persistence across Ctrl+R
+  const {
+    data: users = [],
+    isLoading: isLoadingUsers,
+    isFetching: isFetchingUsers,
+    refetch: refetchUsers,
+  } = useQuery({
+    queryKey: ["admin", "users"],
+    queryFn: async () => {
+      try {
+        const res = await adminApi.getUsers();
+        // writeCachedUsers(res.data);
+        // return res.data;
+        const data = toArray<AdminUser>(res.data, ["users", "data", "items"]);
+        writeCachedUsers(data);
+        return data;
+      } catch (error: any) {
+        toast({
+          title: "Error fetching users",
+          description: error.response?.data?.message || "Something went wrong",
+          variant: "destructive",
+        });
+        throw error;
+      }
+    },
+    initialData: cachedUsersWrapper?.data,
+    initialDataUpdatedAt: cachedUsersWrapper?.timestamp,
+    ...staleConfig,
+  });
+
+  const {
+    data: logs = [],
+    isLoading: isLoadingLogs,
+    isFetching: isFetchingLogs,
+    refetch: refetchLogs,
+  } = useQuery({
+    queryKey: ["admin", "audit-logs"],
+    queryFn: async () => {
+      try {
+        const res = await adminApi.getAuditLogs();
+        // writeCachedLogs(res.data);
+        // return res.data;
+        const data = toArray<AuditLogEntry>(res.data, ["logs", "auditLogs", "data", "items"]);
+        writeCachedLogs(data);
+        return data;
+      } catch (error: any) {
+        toast({
+          title: "Error fetching logs",
+          description: error.response?.data?.message || "Something went wrong",
+          variant: "destructive",
+        });
+        throw error;
+      }
+    },
+    initialData: cachedLogsWrapper?.data,
+    initialDataUpdatedAt: cachedLogsWrapper?.timestamp,
+    ...staleConfig,
+  });
 
   // User filters
   const [userSearchQuery, setUserSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
 
-  // User deletion state
+  // User deletion, disable confirmation & record transition state
   const [permanentDeleteTargetUser, setPermanentDeleteTargetUser] = useState<AdminUser | null>(null);
+  const [softDeleteTargetUser, setSoftDeleteTargetUser] = useState<AdminUser | null>(null);
+  const [disableTargetUser, setDisableTargetUser] = useState<AdminUser | null>(null);
   const [isPermanentDeleting, setIsPermanentDeleting] = useState(false);
   const [isSoftDeleting, setIsSoftDeleting] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [recordTransitions, setRecordTransitions] = useState<Record<string, RecordTransition>>({});
+  const transitionTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      transitionTimersRef.current = [];
+    };
+  }, []);
+
+  const scheduleTransitionStep = (cb: () => void, ms: number) => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const id = window.setTimeout(cb, reduced ? Math.min(ms, 130) : ms);
+    transitionTimersRef.current.push(id);
+  };
+
+  const setRecordTransition = (userId: string, next: RecordTransition | null) => {
+    setRecordTransitions((prev) => {
+      if (!next) {
+        if (!(userId in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[userId];
+        return copy;
+      }
+      return { ...prev, [userId]: next };
+    });
+  };
 
   // Audit Log filters
   const [logActionFilter, setLogActionFilter] = useState("ALL");
@@ -83,59 +318,55 @@ const UserManagement: React.FC = () => {
   const [reversalReason, setReversalReason] = useState("");
   const [isReverting, setIsReverting] = useState(false);
 
-  const { toast } = useToast();
-  const haptics = useHaptics();
-  const { user: currentUser } = useAuth();
-  const { isSuperAdmin, isAdmin, canEditUser } = usePermission();
-
-
-  useEffect(() => {
-    fetchUsers();
-    fetchLogs();
-  }, []);
-
-  const fetchUsers = async () => {
-    try {
-      setIsLoadingUsers(true);
-      const res = await adminApi.getUsers();
-      setUsers(res.data);
-    } catch (error: any) {
-      toast({
-        title: "Error fetching users",
-        description: error.response?.data?.message || "Something went wrong",
-        variant: "destructive",
+  const commitUserUpdate = (
+    userId: string,
+    updater: (prev: AdminUser[]) => AdminUser[],
+    transition: { intent: RecordTransitionIntent; doneLabel: string; willLeave: boolean },
+  ) => {
+    if (transition.willLeave) {
+      setRecordTransition(userId, {
+        phase: "leaving",
+        intent: transition.intent,
+        label: transition.doneLabel,
       });
-    } finally {
-      setIsLoadingUsers(false);
+      scheduleTransitionStep(() => {
+        queryClient.setQueryData<AdminUser[]>(["admin", "users"], (prev) => {
+          const next = updater(prev || []);
+          writeCachedUsers(next);
+          return next;
+        });
+        setRecordTransition(userId, null);
+      }, 220);
+      return;
     }
-  };
 
-  const fetchLogs = async () => {
-    try {
-      setIsLoadingLogs(true);
-      const res = await adminApi.getAuditLogs();
-      setLogs(res.data);
-    } catch (error: any) {
-      toast({
-        title: "Error fetching logs",
-        description: error.response?.data?.message || "Something went wrong",
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoadingLogs(false);
-    }
+    queryClient.setQueryData<AdminUser[]>(["admin", "users"], (prev) => {
+      const next = updater(prev || []);
+      writeCachedUsers(next);
+      return next;
+    });
+    setRecordTransition(userId, {
+      phase: "settling",
+      intent: transition.intent,
+      label: transition.doneLabel,
+    });
+    scheduleTransitionStep(() => setRecordTransition(userId, null), 520);
   };
 
   const handleRoleChange = async (userId: string, newRole: Role) => {
+    setRecordTransition(userId, { phase: "pending", intent: "role", label: "Updating..." });
     try {
       await adminApi.updateUserRole(userId, newRole);
-      setUsers((prev) =>
-        prev.map((u) => (u._id === userId ? { ...u, role: newRole } : u))
+      commitUserUpdate(
+        userId,
+        (prev) => prev.map((u) => (getUserRowKey(u) === userId ? { ...u, role: newRole } : u)),
+        { intent: "role", doneLabel: "Role updated", willLeave: false },
       );
       haptics.success();
       toast({ title: "Role updated successfully" });
-      fetchLogs();
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] });
     } catch (error: any) {
+      setRecordTransition(userId, null);
       haptics.error();
       toast({
         title: "Error updating role",
@@ -145,50 +376,85 @@ const UserManagement: React.FC = () => {
     }
   };
 
-  const handleStatusChange = async (userId: string, isActive: boolean) => {
+  const performStatusChange = async (user: AdminUser, isActive: boolean) => {
+    const userId = getUserRowKey(user);
+    if (!userId) return;
+    const intent: RecordTransitionIntent = isActive ? "enabling" : "disabling";
+    setIsUpdatingStatus(true);
+    setRecordTransition(userId, {
+      phase: "pending",
+      intent,
+      label: isActive ? "Activating..." : "Disabling...",
+    });
+
     try {
       await adminApi.updateUserStatus(userId, isActive);
-      setUsers((prev) =>
-        prev.map((u) => (u._id === userId ? { ...u, isActive } : u))
+      setDisableTargetUser(null);
+      const willLeave =
+        (statusFilter === "ACTIVE" && !isActive) ||
+        (statusFilter === "DISABLED" && isActive);
+      commitUserUpdate(
+        userId,
+        (prev) => prev.map((u) => (getUserRowKey(u) === userId ? { ...u, isActive } : u)),
+        {
+          intent,
+          doneLabel: isActive ? "Activated" : "Disabled",
+          willLeave,
+        },
       );
       haptics.light();
       toast({
         title: isActive ? "User activated" : "User disabled",
         description: `Account has been ${isActive ? "activated" : "disabled"}.`,
       });
-      fetchLogs();
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] });
     } catch (error: any) {
+      setRecordTransition(userId, null);
       haptics.error();
       toast({
         title: "Error updating status",
         description: error.response?.data?.message || "Failed to update user status",
         variant: "destructive",
       });
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
-  const handleSoftDelete = async (user: AdminUser) => {
+  const handleConfirmSoftDelete = async () => {
+    if (!softDeleteTargetUser) return;
+    const user = softDeleteTargetUser;
+    const targetId = getUserRowKey(user);
+    if (!targetId) return;
+
+    setIsSoftDeleting(true);
+    setRecordTransition(targetId, { phase: "pending", intent: "deleting", label: "Archiving..." });
     try {
-      setIsSoftDeleting(true);
-      await adminApi.softDeleteUser(user._id);
-      setUsers((prev) =>
-        prev.map((u) =>
-          u._id === user._id
-            ? { ...u, isDeleted: true, deletedAt: new Date().toISOString() }
-            : u
-        )
+      await adminApi.softDeleteUser(targetId);
+      setSoftDeleteTargetUser(null);
+      const willLeave = statusFilter === "ACTIVE" || statusFilter === "DISABLED";
+      commitUserUpdate(
+        targetId,
+        (prev) =>
+          prev.map((u) =>
+            getUserRowKey(u) === targetId
+              ? { ...u, isDeleted: true, deletedAt: new Date().toISOString() }
+              : u
+          ),
+        { intent: "deleting", doneLabel: "Soft-deleted", willLeave },
       );
-      haptics.medium();
+      haptics.medium?.();
       toast({
         title: "User soft-deleted",
-        description: `${user.fullName || user.name || user.email} and all linked records have been hidden from the system.`,
+        description: `${user.fullName || (user as any).name || user.email} and all linked records have been hidden from the system.`,
       });
-      fetchLogs();
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] });
     } catch (error: any) {
+      setRecordTransition(targetId, null);
       haptics.error();
       toast({
         title: "Error deleting user",
-        description: error.response?.data?.message || "Failed to soft-delete user",
+        description: error.response?.data?.message || error.message || "Failed to soft-delete user",
         variant: "destructive",
       });
     } finally {
@@ -197,27 +463,34 @@ const UserManagement: React.FC = () => {
   };
 
   const handleRestore = async (userId: string) => {
+    if (!userId) return;
+    setRecordTransition(userId, { phase: "pending", intent: "restoring", label: "Restoring..." });
+
     try {
       setIsRestoring(true);
       await adminApi.restoreUser(userId);
-      setUsers((prev) =>
-        prev.map((u) =>
-          u._id === userId
-            ? { ...u, isDeleted: false, deletedAt: undefined }
-            : u
-        )
+      commitUserUpdate(
+        userId,
+        (prev) =>
+          prev.map((u) =>
+            getUserRowKey(u) === userId
+              ? { ...u, isDeleted: false, deletedAt: undefined }
+              : u
+          ),
+        { intent: "restoring", doneLabel: "Restored", willLeave: statusFilter === "DELETED" },
       );
       haptics.success();
       toast({
         title: "User restored successfully",
         description: "Account and associated financial records are now restored and visible across the system.",
       });
-      fetchLogs();
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] });
     } catch (error: any) {
+      setRecordTransition(userId, null);
       haptics.error();
       toast({
         title: "Error restoring user",
-        description: error.response?.data?.message || "Failed to restore user",
+        description: error.response?.data?.message || error.message || "Failed to restore user",
         variant: "destructive",
       });
     } finally {
@@ -227,24 +500,32 @@ const UserManagement: React.FC = () => {
 
   const handleConfirmPermanentDelete = async () => {
     if (!permanentDeleteTargetUser) return;
+    const targetUser = permanentDeleteTargetUser;
+    const targetId = getUserRowKey(targetUser);
+    if (!targetId) return;
+
     try {
       setIsPermanentDeleting(true);
-      await adminApi.permanentDeleteUser(permanentDeleteTargetUser._id);
-      setUsers((prev) =>
-        prev.filter((u) => u._id !== permanentDeleteTargetUser._id)
+      setRecordTransition(targetId, { phase: "pending", intent: "purging", label: "Purging..." });
+      await adminApi.permanentDeleteUser(targetId);
+      setPermanentDeleteTargetUser(null);
+      commitUserUpdate(
+        targetId,
+        (prev) => prev.filter((u) => getUserRowKey(u) !== targetId),
+        { intent: "purging", doneLabel: "Purged", willLeave: true },
       );
       haptics.success();
       toast({
         title: "User permanently deleted",
-        description: `${permanentDeleteTargetUser.fullName || permanentDeleteTargetUser.name} and all linked records were completely purged. A single bulk rollback snapshot was archived in audit logs.`,
+        description: `${targetUser.fullName || (targetUser as any).name || targetUser.email} and all linked records were completely purged. A single bulk rollback snapshot was archived in audit logs.`,
       });
-      setPermanentDeleteTargetUser(null);
-      fetchLogs();
+      queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] });
     } catch (error: any) {
+      setRecordTransition(targetId, null);
       haptics.error();
       toast({
         title: "Error permanently deleting user",
-        description: error.response?.data?.message || "Failed to permanently delete user",
+        description: error.response?.data?.message || error.message || "Failed to permanently delete user",
         variant: "destructive",
       });
     } finally {
@@ -267,15 +548,15 @@ const UserManagement: React.FC = () => {
       });
       haptics.success();
 
-      // Update logs in state
-      setLogs((prev) => {
+      // Update logs in query cache and persistent cache
+      queryClient.setQueryData<AuditLogEntry[]>(["admin", "audit-logs"], (prev) => {
+        if (!prev) return [];
         const updated = prev.map((l) =>
           l._id === revertTargetLog._id ? res.data.log : l
         );
-        if (res.data.reversalLog) {
-          return [res.data.reversalLog, ...updated];
-        }
-        return updated;
+        const next = res.data.reversalLog ? [res.data.reversalLog, ...updated] : updated;
+        writeCachedLogs(next);
+        return next;
       });
 
       // If it was a user role, status change, soft-delete, or permanent delete, refresh user list
@@ -285,7 +566,7 @@ const UserManagement: React.FC = () => {
         revertTargetLog.action === "SOFT_DELETE_USER" ||
         revertTargetLog.action === "PERMANENT_USER_DELETE"
       ) {
-        fetchUsers();
+        queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
       }
 
       setRevertTargetLog(null);
@@ -628,6 +909,188 @@ const UserManagement: React.FC = () => {
     haptics.light();
   };
 
+  useLayoutEffect(() => {
+    if (hasAnimatedRef.current) return;
+    const container = pageRef.current;
+    if (!container) return;
+    hasAnimatedRef.current = true;
+
+    const targets = container.querySelectorAll(".um-anim");
+    if (!targets.length) return;
+
+    const mm = gsap.matchMedia();
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      gsap.fromTo(
+        targets,
+        { opacity: 0, y: 8, scale: 0.99 },
+        {
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          duration: 0.24,
+          stagger: 0.035,
+          ease: "power3.out",
+          force3D: true,
+          overwrite: "auto",
+          clearProps: "opacity,transform",
+        },
+      );
+    });
+    mm.add("(prefers-reduced-motion: reduce)", () => {
+      gsap.fromTo(
+        targets,
+        { opacity: 0 },
+        {
+          opacity: 1,
+          duration: 0.15,
+          ease: "power2.out",
+          overwrite: "auto",
+          clearProps: "opacity",
+        },
+      );
+    });
+
+    return () => mm.revert();
+  }, []);
+
+  const statCards = [
+    {
+      label: "Total Users",
+      Icon: Users,
+      iconCls: "text-primary",
+      hoverCls: "[@media(hover:hover)_and_(pointer:fine)]:hover:border-primary/30",
+      topGlowCls: "via-white/20 dark:via-white/15",
+      value: stats.total,
+      valueCls: "text-foreground",
+      sub: `${stats.active} active · ${stats.deleted} deleted`,
+    },
+    {
+      label: "Super Admins",
+      Icon: ShieldAlert,
+      iconCls: "text-purple-500",
+      hoverCls: "[@media(hover:hover)_and_(pointer:fine)]:hover:border-purple-500/30",
+      topGlowCls: "via-white/20 dark:via-white/15",
+      value: stats.superAdmins,
+      valueCls: "text-purple-600 dark:text-purple-400",
+      sub: "Full root authority",
+    },
+    {
+      label: "Administrators",
+      Icon: ShieldCheck,
+      iconCls: "text-blue-500",
+      hoverCls: "[@media(hover:hover)_and_(pointer:fine)]:hover:border-blue-500/30",
+      topGlowCls: "via-white/20 dark:via-white/15",
+      value: stats.admins,
+      valueCls: "text-blue-600 dark:text-blue-400",
+      sub: "Operational managers",
+    },
+    {
+      label: "Audit Entries",
+      Icon: History,
+      iconCls: "text-amber-500",
+      hoverCls: "[@media(hover:hover)_and_(pointer:fine)]:hover:border-amber-500/30",
+      topGlowCls: "via-white/20 dark:via-white/15",
+      value: stats.logCount,
+      valueCls: "text-foreground",
+      sub: "Recorded events",
+    },
+  ];
+
+  const renderUserStatusControl = (
+    user: AdminUser,
+    rowTransition: RecordTransition | undefined,
+    canEdit: boolean,
+    compact: boolean,
+  ) => {
+    if (
+      rowTransition &&
+      (rowTransition.phase === "pending" || rowTransition.phase === "leaving")
+    ) {
+      return renderTransitionPill(rowTransition);
+    }
+
+    const settlingClass = rowTransition?.phase === "settling" ? "um-badge-settle" : "";
+
+    if (user.isDeleted) {
+      return compact ? (
+        <span className={cn("text-destructive text-xs font-semibold flex items-center gap-1", settlingClass)}>
+          <Trash2 className="w-3.5 h-3.5" />
+          Soft-Deleted
+        </span>
+      ) : (
+        <Badge
+          variant="outline"
+          className={cn(
+            "bg-destructive/10 text-destructive border-destructive/25 text-xs gap-1 font-semibold py-0.5",
+            settlingClass,
+          )}
+        >
+          <Trash2 className="w-3 h-3" />
+          <span>Deleted</span>
+        </Badge>
+      );
+    }
+
+    return (
+      <div className={cn("flex items-center", compact ? "gap-2" : "gap-2.5")}>
+        <Switch
+          checked={user.isActive}
+          onCheckedChange={(val) =>
+            val ? performStatusChange(user, true) : setDisableTargetUser(user)
+          }
+          disabled={!canEdit}
+          aria-label={`Toggle active status for ${user.fullName || user.name || user.email}`}
+        />
+        <span
+          className={cn(
+            settlingClass,
+            compact
+              ? user.isActive
+                ? "text-emerald-500 font-medium"
+                : "text-muted-foreground"
+              : cn(
+                  "text-xs font-medium px-2 py-0.5 rounded-full transition-colors duration-150",
+                  user.isActive
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "bg-muted text-muted-foreground",
+                ),
+          )}
+        >
+          {user.isActive ? "Active" : "Disabled"}
+        </span>
+      </div>
+    );
+  };
+
+  const renderUserConfirmSummary = (
+    target: AdminUser,
+    tone: "amber" | "destructive",
+  ) => (
+    <div className="p-3.5 rounded-xl border border-border/60 bg-muted/30 dark:bg-muted/15 flex items-center justify-between gap-2.5">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          className={cn(
+            "w-9 h-9 rounded-full border flex items-center justify-center font-bold text-xs shrink-0",
+            tone === "destructive"
+              ? "bg-destructive/10 border-destructive/20 text-destructive"
+              : "bg-amber-500/10 border-amber-500/25 text-amber-600 dark:text-amber-400",
+          )}
+        >
+          {(target.fullName || target.name || target.email || "?")
+            .slice(0, 2)
+            .toUpperCase()}
+        </div>
+        <div className="min-w-0">
+          <p className="font-semibold text-sm text-foreground truncate">
+            {target.fullName || target.name}
+          </p>
+          <p className="text-xs text-muted-foreground truncate">{target.email}</p>
+        </div>
+      </div>
+      <RoleBadge role={target.role} size="sm" />
+    </div>
+  );
+
   return (
     <PermissionGate
       requiredPermission="users:manage"
@@ -655,9 +1118,12 @@ const UserManagement: React.FC = () => {
           <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,hsl(var(--primary)/0.08),transparent_70%)] dark:bg-[radial-gradient(ellipse_80%_60%_at_50%_-10%,hsl(var(--primary)/0.12),transparent_70%)]" />
         </div>
 
-        <div className="relative w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        <div
+          ref={pageRef}
+          className="relative w-full min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-6"
+        >
           {/* Top Header Card with Refined Glassmorphic Backdrop */}
-          <div className="relative overflow-hidden flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-5 sm:p-6 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
+          <div className="um-anim relative overflow-hidden flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-5 sm:p-6 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] dark:shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/30 dark:via-white/20 to-transparent pointer-events-none" />
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
@@ -671,86 +1137,70 @@ const UserManagement: React.FC = () => {
 
             <div className="flex items-center gap-2">
               <Button
-                variant="outline"
+                type="button"
+                variant="plain"
                 size="sm"
                 onClick={() => {
-                  fetchUsers();
-                  fetchLogs();
+                  refetchUsers();
+                  refetchLogs();
                   haptics.light();
                 }}
-                disabled={isLoadingUsers || isLoadingLogs}
-                className="rounded-xl border-border/60 bg-background/50 hover:bg-background/90 text-xs gap-1.5 h-9 backdrop-blur-sm"
+                disabled={isFetchingUsers || isFetchingLogs}
+                className="form-btn-cancel group rounded-xl text-xs gap-1.5 h-9 px-3.5 backdrop-blur-sm touch-manipulation select-none"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoadingUsers || isLoadingLogs ? "animate-spin" : ""}`} />
-                <span>Refresh</span>
+                <RefreshCw
+                  className={cn(
+                    "h-3.5 w-3.5 text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-foreground transition-[color,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:rotate-45 motion-reduce:transition-none motion-reduce:transform-none shrink-0",
+                    (isFetchingUsers || isFetchingLogs) && "animate-spin",
+                  )}
+                />
+                <span className="font-medium">Refresh</span>
               </Button>
             </div>
           </div>
 
           {/* Quick Stats Grid with Glassmorphic Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_4px_20px_rgb(0,0,0,0.03)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:border-primary/30 transition-all duration-200">
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 dark:via-white/15 to-transparent pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                <span>Total Users</span>
-                <Users className="h-4 w-4 text-primary" />
+          <div className="um-anim grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            {statCards.map(({ label, Icon, iconCls, hoverCls, topGlowCls, value, valueCls, sub }) => (
+              <div
+                key={label}
+                className={cn(
+                  "relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_4px_20px_rgb(0,0,0,0.03)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] transition-[border-color] duration-150",
+                  hoverCls,
+                )}
+              >
+                <div className={cn("absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent pointer-events-none", topGlowCls)} />
+                <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
+                  <span>{label}</span>
+                  <Icon className={cn("h-4 w-4", iconCls)} />
+                </div>
+                <div className={cn("text-2xl font-bold mt-2 tabular-nums", valueCls)}>{value}</div>
+                <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">{sub}</div>
               </div>
-              <div className="text-2xl font-bold text-foreground mt-2">{stats.total}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">
-                {stats.active} active · {stats.deleted} deleted
-              </div>
-            </div>
-
-            <div className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_4px_20px_rgb(0,0,0,0.03)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:border-purple-500/30 transition-all duration-200">
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 dark:via-white/15 to-transparent pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                <span>Super Admins</span>
-                <ShieldAlert className="h-4 w-4 text-purple-500" />
-              </div>
-              <div className="text-2xl font-bold text-purple-600 dark:text-purple-400 mt-2">
-                {stats.superAdmins}
-              </div>
-              <div className="text-xs text-muted-foreground mt-0.5">Full root authority</div>
-            </div>
-
-            <div className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_4px_20px_rgb(0,0,0,0.03)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:border-blue-500/30 transition-all duration-200">
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 dark:via-white/15 to-transparent pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                <span>Administrators</span>
-                <ShieldCheck className="h-4 w-4 text-blue-500" />
-              </div>
-              <div className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-2">
-                {stats.admins}
-              </div>
-              <div className="text-xs text-muted-foreground mt-0.5">Operational managers</div>
-            </div>
-
-            <div className="relative overflow-hidden p-4 sm:p-5 rounded-2xl border border-border/70 dark:border-white/10 bg-card/70 dark:bg-card/50 backdrop-blur-2xl shadow-[0_4px_20px_rgb(0,0,0,0.03)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.25)] hover:border-amber-500/30 transition-all duration-200">
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 dark:via-white/15 to-transparent pointer-events-none" />
-              <div className="flex items-center justify-between text-muted-foreground text-xs font-medium">
-                <span>Audit Entries</span>
-                <History className="h-4 w-4 text-amber-500" />
-              </div>
-              <div className="text-2xl font-bold text-foreground mt-2">{stats.logCount}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">Recorded events</div>
-            </div>
+            ))}
           </div>
 
           {/* Main Content Tabs */}
-          <Tabs defaultValue="users" className="space-y-4">
+          <Tabs defaultValue="users" className="um-anim space-y-4">
             <div className="flex items-center justify-between">
-              <TabsList className="bg-card/70 dark:bg-card/50 backdrop-blur-2xl border border-border/70 dark:border-white/10 p-1.5 rounded-2xl shadow-sm">
-                <TabsTrigger value="users" className="gap-2 rounded-xl text-xs sm:text-sm font-medium px-4">
-                  <Users className="w-4 h-4" />
+              <TabsList className="h-auto max-w-full overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] bg-card/70 dark:bg-card/50 backdrop-blur-2xl border border-border/70 dark:border-white/10 p-1 rounded-2xl shadow-sm">
+                <TabsTrigger
+                  value="users"
+                  className="min-h-[34px] py-1.5 gap-2 rounded-xl text-xs sm:text-sm font-medium leading-none px-4 transition-[color,background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-none touch-manipulation select-none"
+                >
+                  <Users className="w-4 h-4 shrink-0" />
                   <span>Users & Roles</span>
-                  <span className="text-[11px] bg-muted/80 text-muted-foreground px-1.5 py-0.2 rounded-full">
+                  <span className="text-[11px] leading-none bg-muted/80 text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">
                     {users.length}
                   </span>
                 </TabsTrigger>
-                <TabsTrigger value="audit" className="gap-2 rounded-xl text-xs sm:text-sm font-medium px-4">
-                  <FileSignature className="w-4 h-4" />
+                <TabsTrigger
+                  value="audit"
+                  className="min-h-[34px] py-1.5 gap-2 rounded-xl text-xs sm:text-sm font-medium leading-none px-4 transition-[color,background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-none touch-manipulation select-none"
+                >
+                  <FileSignature className="w-4 h-4 shrink-0" />
                   <span>Audit Logs</span>
-                  <span className="text-[11px] bg-muted/80 text-muted-foreground px-1.5 py-0.2 rounded-full">
+                  <span className="text-[11px] leading-none bg-muted/80 text-muted-foreground px-1.5 py-0.5 rounded-full tabular-nums">
                     {logs.length}
                   </span>
                 </TabsTrigger>
@@ -771,7 +1221,7 @@ const UserManagement: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <Badge variant="outline" className="text-xs font-mono font-normal border-border/60 bg-background/50 backdrop-blur-sm">
+                      <Badge variant="outline" className="text-xs font-mono font-normal border-border/60 bg-background/50 backdrop-blur-sm tabular-nums">
                         Showing {filteredUsers.length} of {users.length} users
                       </Badge>
                     </div>
@@ -787,13 +1237,13 @@ const UserManagement: React.FC = () => {
                       value={userSearchQuery}
                       onChange={(e) => setUserSearchQuery(e.target.value)}
                       placeholder="Search name or email..."
-                      className="h-9 pl-8 pr-7 text-xs rounded-xl bg-background/60 border-border/60 focus-visible:ring-primary/30"
+                      className="h-9 pl-8 pr-8 text-xs rounded-xl bg-background/60 border-border/60 transition-[border-color,box-shadow] duration-150 focus-visible:ring-primary/30"
                     />
                     {userSearchQuery && (
                       <button
                         type="button"
                         onClick={() => setUserSearchQuery("")}
-                        className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                        className="absolute right-1 top-1 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 transition-[color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                         aria-label="Clear user search"
                       >
                         <XCircle className="w-4 h-4" />
@@ -804,10 +1254,10 @@ const UserManagement: React.FC = () => {
                   {/* Filter Selects & Reset */}
                   <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                     <Select value={roleFilter} onValueChange={(val) => { setRoleFilter(val); haptics.light(); }}>
-                      <SelectTrigger className="h-9 w-[130px] text-xs rounded-xl bg-background/60 border-border/60">
+                      <SelectTrigger className="h-9 w-[130px] text-xs rounded-xl bg-background/60 border-border/60 transition-[border-color,background-color] duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25 touch-manipulation">
                         <SelectValue placeholder="All Roles" />
                       </SelectTrigger>
-                      <SelectContent data-lenis-prevent>
+                      <SelectContent data-lenis-prevent className="origin-[var(--radix-select-content-transform-origin)] duration-150">
                         <SelectItem value="ALL">All Roles</SelectItem>
                         <SelectItem value="super_admin">Super Admin</SelectItem>
                         <SelectItem value="admin">Admin</SelectItem>
@@ -817,10 +1267,10 @@ const UserManagement: React.FC = () => {
                     </Select>
 
                     <Select value={statusFilter} onValueChange={(val) => { setStatusFilter(val); haptics.light(); }}>
-                      <SelectTrigger className="h-9 w-[130px] text-xs rounded-xl bg-background/60 border-border/60">
+                      <SelectTrigger className="h-9 w-[130px] text-xs rounded-xl bg-background/60 border-border/60 transition-[border-color,background-color] duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25 touch-manipulation">
                         <SelectValue placeholder="All Status" />
                       </SelectTrigger>
-                      <SelectContent data-lenis-prevent>
+                      <SelectContent data-lenis-prevent className="origin-[var(--radix-select-content-transform-origin)] duration-150">
                         <SelectItem value="ALL">All Accounts</SelectItem>
                         <SelectItem value="ACTIVE">Active Only</SelectItem>
                         <SelectItem value="DISABLED">Disabled Only</SelectItem>
@@ -830,10 +1280,11 @@ const UserManagement: React.FC = () => {
 
                     {isUserFilterActive && (
                       <Button
-                        variant="ghost"
+                        type="button"
+                        variant="plain"
                         size="sm"
                         onClick={resetAllUserFilters}
-                        className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground rounded-xl shrink-0 gap-1"
+                        className="form-btn-ghost h-9 px-3 text-xs rounded-xl shrink-0 gap-1 touch-manipulation select-none"
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         <span className="hidden sm:inline">Reset</span>
@@ -869,7 +1320,10 @@ const UserManagement: React.FC = () => {
                         </TableHeader>
                         <TableBody>
                           {filteredUsers.map((user) => {
-                            const canEdit = canEditUser(user._id) && !user.isDeleted;
+                            const rowKey = getUserRowKey(user);
+                            const rowTransition = recordTransitions[rowKey];
+                            const rowLocked = !!rowTransition;
+                            const canEdit = canEditUser(user._id) && !user.isDeleted && !rowLocked;
                             const currentUserId = (currentUser as any)?._id || currentUser?.id;
                             const isSelf = user._id === currentUserId;
                             const isLastSuperAdmin = user.role === "super_admin" && stats.superAdmins <= 1;
@@ -877,16 +1331,19 @@ const UserManagement: React.FC = () => {
 
                             return (
                               <TableRow
-                                key={user._id}
-                                className={`border-b border-border/40 transition-colors ${
+                                key={rowKey}
+                                data-transition={rowTransition?.phase}
+                                className={cn(
+                                  "border-b border-border/40 transition-[background-color,opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-[background-color,opacity]",
                                   user.isDeleted
-                                    ? "opacity-60 bg-muted/20 dark:bg-muted/10 hover:opacity-85"
-                                    : "hover:bg-muted/30"
-                                }`}
+                                    ? "opacity-60 bg-muted/20 dark:bg-muted/10 [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-85"
+                                    : "[@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/30",
+                                  getRowTransitionClasses(rowTransition),
+                                )}
                               >
                                 <TableCell>
                                   <div className="flex items-center gap-3">
-                                    <div className={`w-9 h-9 rounded-full border flex items-center justify-center font-semibold text-xs flex-shrink-0 ${
+                                    <div className={`w-9 h-9 rounded-full border flex items-center justify-center font-semibold text-xs flex-shrink-0 transition-colors duration-150 ${
                                       user.isDeleted
                                         ? "bg-destructive/10 border-destructive/20 text-destructive"
                                         : "bg-primary/10 border-primary/20 text-primary"
@@ -896,7 +1353,7 @@ const UserManagement: React.FC = () => {
                                         .toUpperCase()}
                                     </div>
                                     <div className="flex flex-col min-w-0">
-                                      <span className={`font-semibold text-sm truncate ${user.isDeleted ? "text-muted-foreground line-through" : "text-foreground"}`}>
+                                      <span className={`font-semibold text-sm truncate transition-colors duration-150 ${user.isDeleted ? "text-muted-foreground line-through" : "text-foreground"}`}>
                                         {user.fullName || user.name}
                                       </span>
                                       <span className="text-xs text-muted-foreground truncate">
@@ -910,12 +1367,13 @@ const UserManagement: React.FC = () => {
                                   {canEdit ? (
                                     <Select
                                       value={user.role}
+                                      disabled={rowLocked}
                                       onValueChange={(val) => handleRoleChange(user._id, val as Role)}
                                     >
-                                      <SelectTrigger className="w-[145px] h-8 text-xs rounded-xl bg-background/70 border-border/60">
+                                      <SelectTrigger className="w-[145px] h-8 text-xs rounded-xl bg-background/70 border-border/60 transition-[border-color,background-color] duration-150 [@media(hover:hover)_and_(pointer:fine)]:hover:border-foreground/25 touch-manipulation">
                                         <SelectValue />
                                       </SelectTrigger>
-                                      <SelectContent data-lenis-prevent>
+                                      <SelectContent data-lenis-prevent className="origin-[var(--radix-select-content-transform-origin)] duration-150">
                                         <SelectItem value="super_admin">Super Admin</SelectItem>
                                         <SelectItem value="admin">Admin</SelectItem>
                                         <SelectItem value="staff">Staff</SelectItem>
@@ -928,33 +1386,10 @@ const UserManagement: React.FC = () => {
                                 </TableCell>
 
                                 <TableCell>
-                                  {user.isDeleted ? (
-                                    <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/25 text-xs gap-1 font-semibold py-0.5">
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>Deleted</span>
-                                    </Badge>
-                                  ) : (
-                                    <div className="flex items-center gap-2.5">
-                                      <Switch
-                                        checked={user.isActive}
-                                        onCheckedChange={(val) => handleStatusChange(user._id, val)}
-                                        disabled={!canEdit}
-                                        aria-label={`Toggle active status for ${user.fullName || user.name}`}
-                                      />
-                                      <span
-                                        className={`text-xs font-medium px-2 py-0.5 rounded-full ${
-                                          user.isActive
-                                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                            : "bg-muted text-muted-foreground"
-                                        }`}
-                                      >
-                                        {user.isActive ? "Active" : "Disabled"}
-                                      </span>
-                                    </div>
-                                  )}
+                                  {renderUserStatusControl(user, rowTransition, canEdit, false)}
                                 </TableCell>
 
-                                <TableCell className="text-xs text-muted-foreground">
+                                <TableCell className="text-xs text-muted-foreground tabular-nums">
                                   {user.createdAt
                                     ? format(new Date(user.createdAt), "MMM d, yyyy")
                                     : "Unknown"}
@@ -966,20 +1401,23 @@ const UserManagement: React.FC = () => {
                                       {user.isDeleted ? (
                                         <>
                                           <Button
-                                            variant="outline"
+                                            type="button"
+                                            variant="plain"
                                             size="sm"
-                                            onClick={() => handleRestore(user._id)}
-                                            disabled={isRestoring}
-                                            className="h-7 px-2.5 text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 gap-1 rounded-lg"
+                                            onClick={() => handleRestore(rowKey)}
+                                            disabled={isRestoring || rowLocked}
+                                            className="form-btn-secondary h-7 px-2.5 text-xs gap-1 rounded-lg font-medium touch-manipulation"
                                           >
                                             <RotateCcw className="w-3 h-3" />
                                             <span>Restore</span>
                                           </Button>
                                           <Button
-                                            variant="destructive"
+                                            type="button"
+                                            variant="plain"
                                             size="sm"
+                                            disabled={rowLocked}
                                             onClick={() => setPermanentDeleteTargetUser(user)}
-                                            className="h-7 px-2.5 text-xs gap-1 rounded-lg bg-destructive hover:bg-destructive/90"
+                                            className="form-btn-destructive h-7 px-2.5 text-xs gap-1 rounded-lg font-semibold touch-manipulation"
                                           >
                                             <Trash2 className="w-3 h-3" />
                                             <span>Purge</span>
@@ -988,12 +1426,14 @@ const UserManagement: React.FC = () => {
                                       ) : (
                                         canDelete && (
                                           <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => handleSoftDelete(user)}
-                                            disabled={isSoftDeleting}
+                                            type="button"
+                                            variant="plain"
+                                            size="icon"
+                                            onClick={() => setSoftDeleteTargetUser(user)}
+                                            disabled={isSoftDeleting || rowLocked}
+                                            aria-label={`Soft-delete ${user.fullName || user.name || user.email}`}
                                             title="Soft-delete user (hides user & financial records)"
-                                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors"
+                                            className="form-btn-destructive-ghost h-8 w-8 rounded-lg touch-manipulation"
                                           >
                                             <Trash2 className="w-4 h-4" />
                                           </Button>
@@ -1021,7 +1461,10 @@ const UserManagement: React.FC = () => {
                     {/* Mobile Card-Based List */}
                     <div className="md:hidden space-y-3 max-h-[500px] overflow-y-auto pr-1" data-lenis-prevent>
                       {filteredUsers.map((user) => {
-                        const canEdit = canEditUser(user._id) && !user.isDeleted;
+                        const rowKey = getUserRowKey(user);
+                        const rowTransition = recordTransitions[rowKey];
+                        const rowLocked = !!rowTransition;
+                        const canEdit = canEditUser(user._id) && !user.isDeleted && !rowLocked;
                         const currentUserId = (currentUser as any)?._id || currentUser?.id;
                         const isSelf = user._id === currentUserId;
                         const isLastSuperAdmin = user.role === "super_admin" && stats.superAdmins <= 1;
@@ -1029,14 +1472,17 @@ const UserManagement: React.FC = () => {
 
                         return (
                           <div
-                            key={user._id}
-                            className={`p-4 rounded-xl border border-border/60 space-y-3 transition-colors ${
-                              user.isDeleted ? "opacity-60 bg-muted/20" : "bg-background/50"
-                            }`}
+                            key={rowKey}
+                            data-transition={rowTransition?.phase}
+                            className={cn(
+                              "p-4 rounded-xl border border-border/60 space-y-3 transition-[background-color,border-color,opacity,transform] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-[background-color,border-color,opacity]",
+                              user.isDeleted ? "opacity-60 bg-muted/20" : "bg-background/50",
+                              getRowTransitionClasses(rowTransition),
+                            )}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs flex-shrink-0 ${
+                                <div className={`w-8 h-8 rounded-full border flex items-center justify-center font-bold text-xs flex-shrink-0 transition-colors duration-150 ${
                                   user.isDeleted
                                     ? "bg-destructive/10 border-destructive/20 text-destructive"
                                     : "bg-primary/10 border-primary/20 text-primary"
@@ -1044,7 +1490,7 @@ const UserManagement: React.FC = () => {
                                   {(user.fullName || user.name || "?").slice(0, 2).toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className={`font-semibold text-sm truncate ${user.isDeleted ? "text-muted-foreground line-through" : "text-foreground"}`}>
+                                  <p className={`font-semibold text-sm truncate transition-colors duration-150 ${user.isDeleted ? "text-muted-foreground line-through" : "text-foreground"}`}>
                                     {user.fullName || user.name}
                                   </p>
                                   <p className="text-xs text-muted-foreground truncate">{user.email}</p>
@@ -1052,7 +1498,7 @@ const UserManagement: React.FC = () => {
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {user.isDeleted && (
-                                  <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/25 text-[10px] font-semibold py-0.2">
+                                  <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/25 text-[10px] font-semibold py-0.5">
                                     Deleted
                                   </Badge>
                                 )}
@@ -1061,34 +1507,19 @@ const UserManagement: React.FC = () => {
                             </div>
 
                             <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
-                              {user.isDeleted ? (
-                                <span className="text-destructive text-xs font-semibold flex items-center gap-1">
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  Soft-Deleted
-                                </span>
-                              ) : (
-                                <div className="flex items-center gap-2">
-                                  <Switch
-                                    checked={user.isActive}
-                                    onCheckedChange={(val) => handleStatusChange(user._id, val)}
-                                    disabled={!canEdit}
-                                  />
-                                  <span className={user.isActive ? "text-emerald-500 font-medium" : "text-muted-foreground"}>
-                                    {user.isActive ? "Active" : "Disabled"}
-                                  </span>
-                                </div>
-                              )}
+                              {renderUserStatusControl(user, rowTransition, canEdit, true)}
 
                               <div className="flex items-center gap-2">
                                 {canEdit && (
                                   <Select
                                     value={user.role}
+                                    disabled={rowLocked}
                                     onValueChange={(val) => handleRoleChange(user._id, val as Role)}
                                   >
-                                    <SelectTrigger className="h-8 w-[115px] text-xs rounded-lg">
+                                    <SelectTrigger className="h-8 w-[115px] text-xs rounded-lg transition-[border-color,background-color] duration-150 touch-manipulation">
                                       <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent data-lenis-prevent>
+                                    <SelectContent data-lenis-prevent className="origin-[var(--radix-select-content-transform-origin)] duration-150">
                                       <SelectItem value="super_admin">Super Admin</SelectItem>
                                       <SelectItem value="admin">Admin</SelectItem>
                                       <SelectItem value="staff">Staff</SelectItem>
@@ -1101,20 +1532,23 @@ const UserManagement: React.FC = () => {
                                   user.isDeleted ? (
                                     <div className="flex items-center gap-1.5">
                                       <Button
-                                        variant="outline"
+                                        type="button"
+                                        variant="plain"
                                         size="sm"
-                                        onClick={() => handleRestore(user._id)}
-                                        disabled={isRestoring}
-                                        className="h-8 px-2 text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/30 rounded-lg gap-1"
+                                        onClick={() => handleRestore(rowKey)}
+                                        disabled={isRestoring || rowLocked}
+                                        className="form-btn-secondary h-8 px-2.5 text-xs rounded-lg gap-1 font-medium touch-manipulation"
                                       >
                                         <RotateCcw className="w-3 h-3" />
                                         <span>Restore</span>
                                       </Button>
                                       <Button
-                                        variant="destructive"
+                                        type="button"
+                                        variant="plain"
                                         size="sm"
+                                        disabled={rowLocked}
                                         onClick={() => setPermanentDeleteTargetUser(user)}
-                                        className="h-8 px-2 text-xs rounded-lg gap-1"
+                                        className="form-btn-destructive h-8 px-2.5 text-xs rounded-lg gap-1 font-semibold touch-manipulation"
                                       >
                                         <Trash2 className="w-3 h-3" />
                                         <span>Purge</span>
@@ -1123,11 +1557,14 @@ const UserManagement: React.FC = () => {
                                   ) : (
                                     canDelete && (
                                       <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => handleSoftDelete(user)}
-                                        disabled={isSoftDeleting}
-                                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                                        type="button"
+                                        variant="plain"
+                                        size="icon"
+                                        onClick={() => setSoftDeleteTargetUser(user)}
+                                        disabled={isSoftDeleting || rowLocked}
+                                        aria-label={`Soft-delete ${user.fullName || user.name || user.email}`}
+                                        title="Soft-delete user (hides user & financial records)"
+                                        className="form-btn-destructive-ghost h-8 w-8 rounded-lg touch-manipulation"
                                       >
                                         <Trash2 className="w-4 h-4" />
                                       </Button>
@@ -1166,7 +1603,7 @@ const UserManagement: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="text-xs font-mono font-normal border-border/60 bg-background/50 backdrop-blur-sm">
+                    <Badge variant="outline" className="text-xs font-mono font-normal border-border/60 bg-background/50 backdrop-blur-sm tabular-nums">
                       Showing {filteredLogs.length} of {logs.length} events
                     </Badge>
                   </div>
@@ -1176,12 +1613,12 @@ const UserManagement: React.FC = () => {
               {/* Dedicated Audit Logs Toolbar Strip */}
               <div className="p-4 sm:p-5 border-b border-border/40 bg-muted/10 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                 {/* Left: Time Range Pills (Clean Segmented Control) */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                <div className="flex items-center gap-2 min-w-0 py-0.5">
                   <span className="text-xs font-medium text-muted-foreground hidden sm:inline-flex items-center gap-1 shrink-0">
                     <History className="w-3.5 h-3.5" />
                     <span>Time:</span>
                   </span>
-                  <div className="inline-flex items-center gap-1 p-1 bg-background/60 dark:bg-background/40 rounded-xl border border-border/50 backdrop-blur-md">
+                  <div className="inline-flex items-center gap-1 p-1 max-w-full overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] bg-background/60 dark:bg-background/40 rounded-xl border border-border/50 backdrop-blur-md">
                     {[
                       { key: "ALL", label: "All Time" },
                       { key: "TODAY", label: "Today" },
@@ -1197,11 +1634,14 @@ const UserManagement: React.FC = () => {
                             setLogTimeFilter(item.key);
                             haptics.light();
                           }}
-                          className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                          data-active={isActive ? "true" : "false"}
+                          aria-pressed={isActive}
+                          className={cn(
+                            "event-tab-pill px-3 min-h-[34px] py-1.5 text-xs font-medium rounded-lg border border-transparent whitespace-nowrap shrink-0 touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                             isActive
                               ? "bg-card text-foreground shadow-xs font-semibold ring-1 ring-border/60"
-                              : "text-muted-foreground hover:text-foreground hover:bg-muted/30"
-                          }`}
+                              : "text-muted-foreground",
+                          )}
                         >
                           {item.label}
                         </button>
@@ -1219,13 +1659,13 @@ const UserManagement: React.FC = () => {
                       value={logSearchQuery}
                       onChange={(e) => setLogSearchQuery(e.target.value)}
                       placeholder="Search action, entity, user..."
-                      className="h-9 pl-8 pr-7 text-xs rounded-xl bg-background/60 border-border/60 focus-visible:ring-primary/30"
+                      className="h-9 pl-8 pr-8 text-xs rounded-xl bg-background/60 border-border/60 transition-[border-color,box-shadow] duration-150 focus-visible:ring-primary/30"
                     />
                     {logSearchQuery && (
                       <button
                         type="button"
                         onClick={() => setLogSearchQuery("")}
-                        className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                        className="absolute right-1 top-1 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground active:scale-[0.95] motion-reduce:active:scale-100 transition-[color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                         aria-label="Clear search"
                       >
                         <XCircle className="w-4 h-4" />
@@ -1237,25 +1677,32 @@ const UserManagement: React.FC = () => {
                   <Popover>
                     <PopoverTrigger asChild>
                       <Button
-                        variant="outline"
+                        type="button"
+                        variant="plain"
                         size="sm"
-                        className={`h-9 gap-1.5 rounded-xl border-border/60 bg-background/60 hover:bg-background/90 text-xs shrink-0 ${
+                        className={cn(
+                          "group h-9 px-3 gap-1.5 rounded-xl text-xs shrink-0 touch-manipulation select-none",
                           logActionFilter !== "ALL" || logUserFilter !== "ALL"
-                            ? "border-primary/50 text-primary bg-primary/5"
-                            : ""
-                        }`}
+                            ? "form-btn-secondary font-medium"
+                            : "form-btn-cancel",
+                        )}
                       >
-                        <Filter className="w-3.5 h-3.5" />
+                        <Filter className={cn(
+                          "w-3.5 h-3.5 shrink-0 transition-colors duration-150",
+                          logActionFilter !== "ALL" || logUserFilter !== "ALL"
+                            ? "text-primary"
+                            : "text-muted-foreground [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-foreground",
+                        )} />
                         <span className="font-medium">Filter Logs</span>
                         {(logActionFilter !== "ALL" || logUserFilter !== "ALL") && (
-                          <Badge variant="secondary" className="ml-0.5 rounded-full px-1.5 py-0 font-semibold text-[10px] bg-primary/20 text-primary border-0">
+                          <Badge variant="secondary" className="ml-0.5 rounded-full px-1.5 py-0 font-semibold text-[10px] bg-primary/20 text-primary border-0 tabular-nums">
                             {(logActionFilter !== "ALL" ? 1 : 0) + (logUserFilter !== "ALL" ? 1 : 0)}
                           </Badge>
                         )}
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent
-                      className="w-80 p-4 rounded-2xl border border-border/60 bg-popover/95 dark:bg-popover/90 backdrop-blur-2xl shadow-2xl space-y-4"
+                      className="w-80 p-4 rounded-2xl border border-border/60 bg-popover/95 dark:bg-popover/90 backdrop-blur-2xl shadow-2xl space-y-4 origin-[var(--radix-popover-content-transform-origin)] duration-150"
                       align="end"
                       data-lenis-prevent
                     >
@@ -1271,7 +1718,7 @@ const UserManagement: React.FC = () => {
                               setLogUserFilter("ALL");
                               haptics.light();
                             }}
-                            className="text-[11px] text-primary hover:underline font-medium"
+                            className="text-[11px] text-primary rounded px-1.5 py-0.5 [@media(hover:hover)_and_(pointer:fine)]:hover:underline active:scale-[0.97] motion-reduce:active:scale-100 transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none touch-manipulation font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                           >
                             Reset
                           </button>
@@ -1281,10 +1728,10 @@ const UserManagement: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-xs font-medium text-muted-foreground">Action Type</label>
                         <Select value={logActionFilter} onValueChange={(val) => { setLogActionFilter(val); haptics.light(); }}>
-                          <SelectTrigger className="w-full text-xs rounded-xl h-9">
+                          <SelectTrigger className="w-full text-xs rounded-xl h-9 transition-[border-color,background-color] duration-150 touch-manipulation">
                             <SelectValue placeholder="Action Type" />
                           </SelectTrigger>
-                          <SelectContent data-lenis-prevent className="max-h-60">
+                          <SelectContent data-lenis-prevent className="max-h-60 origin-[var(--radix-select-content-transform-origin)] duration-150">
                             <SelectItem value="ALL">All Actions</SelectItem>
                             <SelectItem value="ROLE_CHANGE">Role Change</SelectItem>
                             <SelectItem value="STATUS_CHANGE">Status Change</SelectItem>
@@ -1308,10 +1755,10 @@ const UserManagement: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-xs font-medium text-muted-foreground">Performed By</label>
                         <Select value={logUserFilter} onValueChange={(val) => { setLogUserFilter(val); haptics.light(); }}>
-                          <SelectTrigger className="w-full text-xs rounded-xl h-9">
+                          <SelectTrigger className="w-full text-xs rounded-xl h-9 transition-[border-color,background-color] duration-150 touch-manipulation">
                             <SelectValue placeholder="Performed By" />
                           </SelectTrigger>
-                          <SelectContent data-lenis-prevent className="max-h-60">
+                          <SelectContent data-lenis-prevent className="max-h-60 origin-[var(--radix-select-content-transform-origin)] duration-150">
                             <SelectItem value="ALL">All Users</SelectItem>
                             {uniquePerformers.map((performer) => (
                               <SelectItem key={performer._id} value={performer._id}>
@@ -1327,10 +1774,11 @@ const UserManagement: React.FC = () => {
                   {/* Reset all button if any filter is applied */}
                   {isLogFilterActive && (
                     <Button
-                      variant="ghost"
+                      type="button"
+                      variant="plain"
                       size="sm"
                       onClick={resetAllLogFilters}
-                      className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground rounded-xl shrink-0 gap-1"
+                      className="form-btn-ghost h-9 px-3 text-xs rounded-xl shrink-0 gap-1 touch-manipulation select-none"
                     >
                       <XCircle className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Reset</span>
@@ -1346,62 +1794,188 @@ const UserManagement: React.FC = () => {
                     <p className="text-xs text-muted-foreground">Loading audit history...</p>
                   </div>
                 ) : (
-                  <div
-                    className="rounded-xl border border-border/50 max-h-[500px] overflow-y-auto overflow-x-auto bg-background/50 dark:bg-background/30 backdrop-blur-md relative"
-                    data-lenis-prevent
-                  >
-                    <table className="w-full caption-bottom text-sm border-collapse">
-                      <TableHeader className="sticky top-0 z-20 bg-card">
-                        <TableRow className="hover:bg-transparent border-b border-border/70 bg-card">
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Timestamp</TableHead>
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Action</TableHead>
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Target Entity</TableHead>
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Performed By</TableHead>
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Changes</TableHead>
-                          <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 text-right shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredLogs.map((log) => (
-                          <TableRow
-                            key={log._id}
-                            className={`hover:bg-muted/30 border-b border-border/40 transition-colors text-xs ${
-                              log.isReversed ? "bg-muted/15 opacity-80" : ""
-                            }`}
-                          >
-                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">
-                              {log.createdAt
-                                ? format(new Date(log.createdAt), "MMM d, yyyy HH:mm")
-                                : "Unknown"}
-                            </TableCell>
+                  <>
+                    {/* Desktop Table View */}
+                    <div
+                      className="hidden md:block rounded-xl border border-border/50 max-h-[500px] overflow-y-auto overflow-x-auto bg-background/50 dark:bg-background/30 backdrop-blur-md relative"
+                      data-lenis-prevent
+                    >
+                      <table className="w-full caption-bottom text-sm border-collapse">
+                        <TableHeader className="sticky top-0 z-20 bg-card">
+                          <TableRow className="hover:bg-transparent border-b border-border/70 bg-card">
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Timestamp</TableHead>
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Action</TableHead>
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Target Entity</TableHead>
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Performed By</TableHead>
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Changes</TableHead>
+                            <TableHead className="text-xs font-semibold sticky top-0 z-20 bg-card border-b border-border/70 text-right shadow-[0_1px_3px_rgba(0,0,0,0.05)] dark:shadow-[0_1px_3px_rgba(0,0,0,0.25)]">Actions</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredLogs.map((log) => (
+                            <TableRow
+                              key={log._id}
+                              className={cn(
+                                "[@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/30 border-b border-border/40 transition-[background-color,opacity] duration-150 text-xs",
+                                log.isReversed && "bg-muted/15 opacity-80",
+                              )}
+                            >
+                              <TableCell className="whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums">
+                                {log.createdAt
+                                  ? format(new Date(log.createdAt), "MMM d, yyyy HH:mm")
+                                  : "Unknown"}
+                              </TableCell>
 
-                            <TableCell>
+                              <TableCell>
+                                <span
+                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold border ${getActionBadgeClass(
+                                    log.action
+                                  )}`}
+                                >
+                                  {log.action}
+                                </span>
+                              </TableCell>
+
+                              <TableCell>
+                                {renderTargetEntity(log)}
+                              </TableCell>
+
+                              <TableCell>
+                                <span className="font-medium text-foreground">
+                                  {(log.performedBy as any)?.name || (log.performedBy as any)?.email || "System"}
+                                </span>
+                              </TableCell>
+
+                              <TableCell>
+                                {renderChanges(log)}
+                              </TableCell>
+
+                              <TableCell className="text-right whitespace-nowrap">
+                                {log.isReversed ? (
+                                  <div className="inline-flex flex-col items-end gap-0.5">
+                                    <Badge
+                                      variant="outline"
+                                      className="bg-muted/80 text-muted-foreground border-border/70 text-[10px] font-medium gap-1 py-0.5"
+                                    >
+                                      <RotateCcw className="w-3 h-3 text-muted-foreground" />
+                                      <span>Reversed</span>
+                                    </Badge>
+                                    {log.reversedBy && (
+                                      <span
+                                        className="text-[10px] text-muted-foreground/80 font-mono"
+                                        title={log.reversalReason || undefined}
+                                      >
+                                        by {typeof log.reversedBy === "object" ? (log.reversedBy as any).name || (log.reversedBy as any).email : "Admin"}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : log.action === "REVERT_ACTION" ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="bg-purple-500/10 text-purple-600 dark:text-purple-300 border-purple-500/25 text-[10px] py-0.5 font-normal"
+                                  >
+                                    Rollback Log
+                                  </Badge>
+                                ) : canRevertLog(log) ? (
+                                  <Button
+                                    type="button"
+                                    variant="plain"
+                                    size="sm"
+                                    onClick={() => {
+                                      setRevertTargetLog(log);
+                                      setReversalReason("");
+                                      haptics.light();
+                                    }}
+                                    className="form-btn-cancel h-7 px-2.5 text-xs rounded-lg gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:hover:border-amber-500/50 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-amber-500/10 [@media(hover:hover)_and_(pointer:fine)]:hover:text-amber-600 dark:[@media(hover:hover)_and_(pointer:fine)]:hover:text-amber-400 touch-manipulation"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Revert</span>
+                                  </Button>
+                                ) : (
+                                  <span className="text-[11px] text-muted-foreground/50 italic select-none">
+                                    {log.isReversible === false ? "Irreversible" : "Protected"}
+                                  </span>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+
+                          {filteredLogs.length === 0 && (
+                            <TableRow>
+                              <TableCell
+                                colSpan={6}
+                                className="text-center p-12 text-muted-foreground"
+                              >
+                                <AlertCircle className="w-6 h-6 mx-auto mb-2 text-muted-foreground opacity-60" />
+                                <p className="font-medium text-foreground text-sm">No audit logs found</p>
+                                <p className="text-xs text-muted-foreground mt-1">
+                                  Try resetting filters or searching with a different term.
+                                </p>
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </table>
+                    </div>
+
+                    {/* Mobile Card-Based Audit Trail */}
+                    <div className="md:hidden space-y-3 max-h-[520px] overflow-y-auto pr-1" data-lenis-prevent>
+                      {filteredLogs.map((log) => {
+                        const performerName =
+                          (log.performedBy as any)?.name || (log.performedBy as any)?.email || "System";
+
+                        return (
+                          <div
+                            key={log._id}
+                            className={cn(
+                              "p-4 rounded-xl border border-border/60 space-y-3 transition-[background-color,border-color,opacity] duration-150",
+                              log.isReversed ? "bg-muted/15 opacity-80" : "bg-background/60 dark:bg-background/40",
+                            )}
+                          >
+                            {/* Card Top: Action Badge & Timestamp */}
+                            <div className="flex items-center justify-between gap-2">
                               <span
-                                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold border ${getActionBadgeClass(
-                                  log.action
-                                )}`}
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold border ${getActionBadgeClass(log.action)}`}
                               >
                                 {log.action}
                               </span>
-                            </TableCell>
-
-                            <TableCell>
-                              {renderTargetEntity(log)}
-                            </TableCell>
-
-                            <TableCell>
-                              <span className="font-medium text-foreground">
-                                {(log.performedBy as any)?.name || (log.performedBy as any)?.email || "System"}
+                              <span className="text-[11px] font-mono text-muted-foreground whitespace-nowrap tabular-nums">
+                                {log.createdAt ? format(new Date(log.createdAt), "MMM d, yyyy HH:mm") : "Unknown"}
                               </span>
-                            </TableCell>
+                            </div>
 
-                            <TableCell>
-                              {renderChanges(log)}
-                            </TableCell>
+                            {/* Card Body: Target Entity & Performed By */}
+                            <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-border/30">
+                              <div className="min-w-0">
+                                <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider block mb-1">
+                                  Target Entity
+                                </span>
+                                {renderTargetEntity(log)}
+                              </div>
+                              <div className="min-w-0 text-right">
+                                <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider block mb-1">
+                                  Performed By
+                                </span>
+                                <span className="font-semibold text-foreground text-xs block truncate" title={performerName}>
+                                  {performerName}
+                                </span>
+                              </div>
+                            </div>
 
-                            <TableCell className="text-right whitespace-nowrap">
+                            {/* Changes Diff Strip */}
+                            <div className="rounded-lg bg-muted/30 p-2.5 space-y-1">
+                              <span className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider block">
+                                Changes Diff
+                              </span>
+                              <div className="text-xs">
+                                {renderChanges(log)}
+                              </div>
+                            </div>
+
+                            {/* Card Footer: Reversal Status or Revert Button */}
+                            <div className="pt-2 border-t border-border/40 flex items-center justify-between">
                               {log.isReversed ? (
-                                <div className="inline-flex flex-col items-end gap-0.5">
+                                <div className="flex items-center gap-2">
                                   <Badge
                                     variant="outline"
                                     className="bg-muted/80 text-muted-foreground border-border/70 text-[10px] font-medium gap-1 py-0.5"
@@ -1411,7 +1985,7 @@ const UserManagement: React.FC = () => {
                                   </Badge>
                                   {log.reversedBy && (
                                     <span
-                                      className="text-[10px] text-muted-foreground/80 font-mono"
+                                      className="text-[10px] text-muted-foreground/80 font-mono truncate max-w-[150px]"
                                       title={log.reversalReason || undefined}
                                     >
                                       by {typeof log.reversedBy === "object" ? (log.reversedBy as any).name || (log.reversedBy as any).email : "Admin"}
@@ -1427,44 +2001,40 @@ const UserManagement: React.FC = () => {
                                 </Badge>
                               ) : canRevertLog(log) ? (
                                 <Button
-                                  variant="outline"
+                                  type="button"
+                                  variant="plain"
                                   size="sm"
                                   onClick={() => {
                                     setRevertTargetLog(log);
                                     setReversalReason("");
                                     haptics.light();
                                   }}
-                                  className="h-7 px-2.5 text-xs rounded-lg gap-1.5 border-border/70 hover:border-amber-500/50 hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 transition-colors shadow-2xs"
+                                  className="form-btn-cancel w-full h-9 sm:h-8 text-xs rounded-lg gap-1.5 [@media(hover:hover)_and_(pointer:fine)]:hover:border-amber-500/50 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-amber-500/10 [@media(hover:hover)_and_(pointer:fine)]:hover:text-amber-600 dark:[@media(hover:hover)_and_(pointer:fine)]:hover:text-amber-400 font-medium touch-manipulation"
                                 >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Revert</span>
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Revert Action</span>
                                 </Button>
                               ) : (
                                 <span className="text-[11px] text-muted-foreground/50 italic select-none">
-                                  {log.isReversible === false ? "Irreversible" : "Protected"}
+                                  {log.isReversible === false ? "Irreversible record" : "Protected audit state"}
                                 </span>
                               )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
+                            </div>
+                          </div>
+                        );
+                      })}
 
-                        {filteredLogs.length === 0 && (
-                          <TableRow>
-                            <TableCell
-                              colSpan={6}
-                              className="text-center p-12 text-muted-foreground"
-                            >
-                              <AlertCircle className="w-6 h-6 mx-auto mb-2 text-muted-foreground opacity-60" />
-                              <p className="font-medium text-foreground text-sm">No audit logs found</p>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                Try resetting filters or searching with a different term.
-                              </p>
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </TableBody>
-                    </table>
-                  </div>
+                      {filteredLogs.length === 0 && (
+                        <div className="p-8 text-center rounded-xl border border-dashed border-border/60 bg-muted/5">
+                          <AlertCircle className="w-6 h-6 mx-auto mb-2 text-muted-foreground opacity-60" />
+                          <p className="font-medium text-foreground text-sm">No audit logs found</p>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            Try resetting filters or searching with a different term.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1476,15 +2046,19 @@ const UserManagement: React.FC = () => {
           open={!!revertTargetLog}
           onOpenChange={(open) => !open && !isReverting && setRevertTargetLog(null)}
         >
-          <DialogContent className="sm:max-w-md rounded-2xl border border-border/70 bg-card/95 dark:bg-card/90 backdrop-blur-2xl shadow-2xl">
-            <DialogHeader>
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500">
+          <DialogContent
+            data-lenis-prevent
+            style={{ transformOrigin: "center" }}
+            className="w-[calc(100%-2rem)] max-w-md sm:w-full p-5 sm:p-6 rounded-2xl border border-border/70 bg-card/95 dark:bg-card/90 backdrop-blur-2xl shadow-2xl duration-200"
+          >
+            <DialogHeader className="pb-3 border-b border-border/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
                   <RotateCcw className="w-5 h-5" />
                 </div>
-                <div>
-                  <DialogTitle className="text-base font-bold">Reverse Audit Action</DialogTitle>
-                  <DialogDescription className="text-xs text-muted-foreground">
+                <div className="min-w-0">
+                  <DialogTitle className="text-base font-bold text-foreground">Reverse Audit Action</DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                     Roll back this action to restore the previous state.
                   </DialogDescription>
                 </div>
@@ -1492,65 +2066,65 @@ const UserManagement: React.FC = () => {
             </DialogHeader>
 
             {revertTargetLog && (
-              <div className="space-y-4 py-2">
-                <div className="p-3.5 rounded-xl border border-border/60 bg-muted/20 space-y-2">
+              <div className="space-y-4 pt-3 pb-1">
+                <div className="p-4 rounded-xl border border-border/60 bg-muted/30 dark:bg-muted/15 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Action:</span>
-                    <Badge variant="outline" className={`text-[10px] font-semibold ${getActionBadgeClass(revertTargetLog.action)}`}>
+                    <span className="text-muted-foreground font-medium">Action:</span>
+                    <Badge variant="outline" className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${getActionBadgeClass(revertTargetLog.action)}`}>
                       {revertTargetLog.action}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Target:</span>
-                    <span className="font-semibold text-foreground truncate max-w-[200px]">
+                    <span className="text-muted-foreground font-medium">Target:</span>
+                    <span className="font-semibold text-foreground truncate max-w-[200px]" title={revertTargetLog.entityName || (revertTargetLog.targetUserId as any)?.name}>
                       {revertTargetLog.entityName || (revertTargetLog.targetUserId as any)?.name || revertTargetLog.entityType || "Record"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Performed by:</span>
-                    <span className="text-foreground">
+                    <span className="text-muted-foreground font-medium">Performed by:</span>
+                    <span className="text-foreground font-medium">
                       {(revertTargetLog.performedBy as any)?.name || (revertTargetLog.performedBy as any)?.email || "System"}
                     </span>
                   </div>
-                  <div className="pt-2 border-t border-border/40 text-xs text-muted-foreground">
-                    <div className="flex items-start gap-1.5 text-foreground/90 font-medium">
+                  <div className="pt-2.5 border-t border-border/40 text-xs text-muted-foreground">
+                    <div className="flex items-start gap-2 text-foreground/90 font-medium">
                       <Info className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5" />
-                      <span>{getReversalDescription(revertTargetLog)}</span>
+                      <span className="leading-relaxed">{getReversalDescription(revertTargetLog)}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-foreground">
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-foreground/90 block">
                     Reason for Reversal <span className="text-muted-foreground font-normal">(optional)</span>
                   </label>
                   <Input
                     placeholder="e.g. Accidental input / unauthorized change"
                     value={reversalReason}
                     onChange={(e) => setReversalReason(e.target.value)}
-                    className="h-9 text-xs rounded-xl bg-background/60 border-border/60"
+                    className="h-10 text-xs rounded-xl bg-background/60 border-border/60 px-3.5 focus-visible:ring-primary/30"
                     disabled={isReverting}
                   />
                 </div>
               </div>
             )}
 
-            <DialogFooter className="gap-2 sm:gap-0">
+            <DialogFooter className="mt-5 pt-3 border-t border-border/40 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="plain"
                 onClick={() => setRevertTargetLog(null)}
                 disabled={isReverting}
-                className="rounded-xl text-xs h-9"
+                className="form-btn-cancel w-full sm:w-auto rounded-xl text-xs h-10 px-4 font-medium touch-manipulation"
               >
                 Cancel
               </Button>
               <Button
                 type="button"
-                variant="destructive"
+                variant="plain"
                 onClick={handleConfirmRevert}
                 disabled={isReverting}
-                className="rounded-xl text-xs h-9 gap-1.5 bg-amber-600 hover:bg-amber-700 text-white border-0"
+                className="w-full sm:w-auto rounded-xl text-xs h-10 px-5 gap-2 bg-amber-600 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-amber-700 active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-none text-white border-0 shadow-sm transition-[background-color,box-shadow,opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] font-semibold touch-manipulation disabled:opacity-50"
               >
                 {isReverting ? (
                   <>
@@ -1561,6 +2135,138 @@ const UserManagement: React.FC = () => {
                   <>
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Confirm & Revert</span>
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Disable User Confirmation Dialog */}
+        <Dialog
+          open={!!disableTargetUser}
+          onOpenChange={(open) => !open && !isUpdatingStatus && setDisableTargetUser(null)}
+        >
+          <DialogContent
+            data-lenis-prevent
+            style={{ transformOrigin: "center" }}
+            className="w-[calc(100%-2rem)] max-w-md sm:w-full p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] rounded-2xl border border-border/70 bg-card/95 dark:bg-card/90 backdrop-blur-2xl shadow-2xl duration-200"
+          >
+            <DialogHeader className="pb-3 border-b border-border/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
+                  <UserX className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle className="text-base font-bold text-foreground">Disable User Account</DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                    Confirm revoking active login and dashboard access.
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {disableTargetUser && (
+              <div className="space-y-3 pt-3 pb-1">
+                {renderUserConfirmSummary(disableTargetUser, "amber")}
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Disabling this user immediately prevents them from signing in or performing actions until re-enabled. Financial records and audit logs remain intact.
+                </p>
+              </div>
+            )}
+
+            <DialogFooter className="mt-5 pt-3 border-t border-border/40 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-2">
+              <Button
+                type="button"
+                variant="plain"
+                onClick={() => setDisableTargetUser(null)}
+                disabled={isUpdatingStatus}
+                className="form-btn-cancel w-full sm:w-auto rounded-xl text-xs h-10 px-4 font-medium touch-manipulation select-none"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="plain"
+                onClick={() => disableTargetUser && performStatusChange(disableTargetUser, false)}
+                disabled={isUpdatingStatus}
+                className="w-full sm:w-auto rounded-xl text-xs h-10 px-5 gap-2 bg-amber-600 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-amber-700 active:scale-[0.97] motion-reduce:active:scale-100 motion-reduce:transition-none text-white border-0 shadow-sm transition-[background-color,box-shadow,opacity,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] font-semibold touch-manipulation select-none disabled:opacity-50"
+              >
+                {isUpdatingStatus ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: "0.65s" }} />
+                    <span>Disabling...</span>
+                  </>
+                ) : (
+                  <>
+                    <UserX className="w-3.5 h-3.5" />
+                    <span>Disable User</span>
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Soft-Delete User Confirmation Dialog */}
+        <Dialog
+          open={!!softDeleteTargetUser}
+          onOpenChange={(open) => !open && !isSoftDeleting && setSoftDeleteTargetUser(null)}
+        >
+          <DialogContent
+            data-lenis-prevent
+            style={{ transformOrigin: "center" }}
+            className="w-[calc(100%-2rem)] max-w-md sm:w-full p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] rounded-2xl border border-destructive/30 bg-card/95 dark:bg-card/90 backdrop-blur-2xl shadow-2xl duration-200"
+          >
+            <DialogHeader className="pb-3 border-b border-border/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-destructive/15 border border-destructive/25 flex items-center justify-center text-destructive shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle className="text-base font-bold text-foreground">Soft-Delete User</DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                    Hide this account and associated donor activity from active views.
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {softDeleteTargetUser && (
+              <div className="space-y-3 pt-3 pb-1">
+                {renderUserConfirmSummary(softDeleteTargetUser, "destructive")}
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Soft-deleting archives the account and hides linked donor and donation records. A Super Admin can still restore this user from the Deleted filter or Audit Logs.
+                </p>
+              </div>
+            )}
+
+            <DialogFooter className="mt-5 pt-3 border-t border-border/40 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-2">
+              <Button
+                type="button"
+                variant="plain"
+                onClick={() => setSoftDeleteTargetUser(null)}
+                disabled={isSoftDeleting}
+                className="form-btn-cancel w-full sm:w-auto rounded-xl text-xs h-10 px-4 font-medium touch-manipulation select-none"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="plain"
+                onClick={handleConfirmSoftDelete}
+                disabled={isSoftDeleting}
+                className="form-btn-destructive w-full sm:w-auto rounded-xl text-xs h-10 px-5 gap-2 font-semibold touch-manipulation select-none"
+              >
+                {isSoftDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: "0.65s" }} />
+                    <span>Soft-Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Soft-Delete User</span>
                   </>
                 )}
               </Button>

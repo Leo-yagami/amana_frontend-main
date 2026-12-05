@@ -1,112 +1,7 @@
-// import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-// import { authApi } from '@/services/api.service';
-// import type { User, LoginCredentials, RegisterData } from '@/types/api';
-
-// // Types
-// interface AuthContextType {
-//   user: User | null;
-//   token: string | null;
-//   isLoading: boolean;
-//   isAuthenticated: boolean;
-//   login: (credentials: LoginCredentials) => Promise<void>;
-//   register: (data: RegisterData) => Promise<void>;
-//   logout: () => void;
-// }
-
-// // Create context
-// const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-// // Provider component
-// export const AuthProvider = ({ children }: { children: ReactNode }) => {
-//   const [user, setUser] = useState<User | null>(null);
-//   const [token, setToken] = useState<string | null>(null);
-//   const [isLoading, setIsLoading] = useState(true);
-
-//   // Initialize auth state from localStorage on mount
-//   useEffect(() => {
-//     const storedToken = localStorage.getItem('token');
-//     const storedUser = localStorage.getItem('user');
-
-//     if (storedToken && storedUser) {
-//       try {
-//         setToken(storedToken);
-//         setUser(JSON.parse(storedUser));
-//       } catch (error) {
-//         console.error('Failed to parse stored user:', error);
-//         localStorage.removeItem('token');
-//         localStorage.removeItem('user');
-//       }
-//     }
-//     setIsLoading(false);
-//   }, []);
-
-//   // Login function
-//   const login = async (credentials: LoginCredentials) => {
-//     const response = await authApi.login(credentials);
-//     const { token: newToken, user: newUser } = response.data;
-
-//     localStorage.setItem('token', newToken);
-//     localStorage.setItem('user', JSON.stringify(newUser));
-//     setToken(newToken);
-//     setUser(newUser);
-//   };
-
-//   // Register function
-//   const register = async (data: RegisterData) => {
-//     const response = await authApi.register(data);
-//     const { token: newToken, user: newUser } = response.data;
-
-//     localStorage.setItem('token', newToken);
-//     localStorage.setItem('user', JSON.stringify(newUser));
-//     setToken(newToken);
-//     setUser(newUser);
-//   };
-
-//   //login with google function
-  
-
-//   // Logout function
-//   const logout = () => {
-//     // Try to call logout API but don't wait for it
-//     authApi.logout().catch(() => {});
-
-//     localStorage.removeItem('token');
-//     localStorage.removeItem('user');
-//     setToken(null);
-//     setUser(null);
-//   };
-
-//   return (
-//     <AuthContext.Provider
-//       value={{
-//         user,
-//         token,
-//         isLoading,
-//         isAuthenticated: !!token && !!user,
-//         login,
-//         register,
-//         logout,
-//       }}
-//     >
-//       {children}
-//     </AuthContext.Provider>
-//   );
-// };
-
-// // Hook to use auth context
-// export const useAuth = () => {
-//   const context = useContext(AuthContext);
-//   if (context === undefined) {
-//     throw new Error('useAuth must be used within an AuthProvider');
-//   }
-//   return context;
-// };
-
-
-///////////////////
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { authApi } from '@/services/api.service';
 import type { User, LoginCredentials, RegisterData } from '@/types/api';
+import { shouldClearSessionOnCheckAuthError } from '@/lib/offlineSessionGuard';
 
 interface AuthContextType {
   user: User | null;
@@ -118,13 +13,72 @@ interface AuthContextType {
   setAuthSession: (token: string, user: User) => void;
   updateUser: (updates: Partial<User>) => void;
   logout: () => Promise<void>;
+  hasRole: (roles: Role | Role[]) => boolean;
+  hasPermission: (permission: string) => boolean;
 }
+
+const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
+  super_admin: [
+    'families:read', 'families:create', 'families:update', 'families:delete',
+    'donors:read', 'donors:create', 'donors:update', 'donors:delete',
+    'donations:read', 'donations:create', 'donations:update', 'donations:delete',
+    'events:read', 'events:create', 'events:update', 'events:delete',
+    'reports:view', 'reports:export',
+    'users:manage', 'settings:manage',
+  ],
+  admin: [
+    'families:read', 'families:create', 'families:update',
+    'donors:read', 'donors:create', 'donors:update',
+    'donations:read', 'donations:create', 'donations:update',
+    'events:read', 'events:create', 'events:update',
+    'reports:view', 'reports:export',
+    'users:manage', 'settings:manage',
+  ],
+  program_coordinator: [
+    'families:read', 'families:create', 'families:update',
+    'events:read', 'events:create', 'events:update',
+    'reports:view',
+  ],
+  finance_officer: [
+    'donors:read', 'donations:read', 'donations:create', 'donations:update',
+    'reports:view', 'reports:export',
+  ],
+  field_officer: [
+    'families:read', 'families:create', 'families:update',
+    'events:read',
+  ],
+  communication_officer: [
+    'events:read', 'events:create', 'reports:view',
+  ],
+  staff: [
+    'families:read', 'families:create', 'families:update',
+    'donors:read',
+    'donations:read',
+    'events:read',
+    'reports:view',
+  ],
+  donor: [
+    'donations:read',
+    'events:read',
+  ],
+};
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(() => {
+    try {
+      const storedUser = localStorage.getItem('user');
+      return storedUser ? JSON.parse(storedUser) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    const storedToken = localStorage.getItem('token');
+    const storedUser = localStorage.getItem('user');
+    return Boolean(storedToken && !storedUser);
+  });
 
   // Listen for 401 events from axios interceptor
   useEffect(() => {
@@ -145,10 +99,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         try {
           const res = await authApi.getCurrentUser();
           setUser(res.data);
-        } catch {
-          setUser(null);
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
+          localStorage.setItem('user', JSON.stringify(res.data));
+        } catch (err) {
+          // Only destroy the session if the server explicitly said the token is invalid.
+          // Network failures (offline, timeout, 5xx) must NOT clear auth.
+          if (shouldClearSessionOnCheckAuthError(err)) {
+            setUser(null);
+            localStorage.removeItem('token');
+            localStorage.removeItem('amana_profile_cache_v1');
+            localStorage.removeItem('amana_admin_users_cache_v1');
+            localStorage.removeItem('amana_admin_logs_cache_v1');
+            localStorage.removeItem('user');
+          }
+          // Network/5xx errors leave the session intact.
         }
       } else {
         setUser(null);
@@ -200,24 +163,55 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       console.error('Logout failed:', err);
     } finally {
       localStorage.removeItem('token');
+      localStorage.removeItem('amana_profile_cache_v1');
+      localStorage.removeItem('amana_admin_users_cache_v1');
+      localStorage.removeItem('amana_admin_logs_cache_v1');
       localStorage.removeItem('user');
       setUser(null);
     }
   };
 
+  const hasRole = useCallback((roles: Role | Role[]): boolean => {
+    if (!user) return false;
+    const userRoles: string[] = (user as any).roles || ((user as any).role ? [(user as any).role] : []);
+    if (Array.isArray(roles)) {
+      return roles.some(r => userRoles.includes(r));
+    }
+    return userRoles.includes(roles);
+  }, [user]);
+
+  const hasPermission = useCallback((permission: string): boolean => {
+    if (!user) return false;
+    const userRoles: string[] = (user as any).roles || ((user as any).role ? [(user as any).role] : []);
+    if (userRoles.includes('super_admin') || (user as any).role === 'super_admin') return true;
+
+    if (user.permissions && Array.isArray(user.permissions) && user.permissions.includes(permission)) {
+      return true;
+    }
+
+    return userRoles.some(r => {
+      const perms = DEFAULT_ROLE_PERMISSIONS[r] || [];
+      return perms.includes(permission);
+    });
+  }, [user]);
+
+  const contextValue = useMemo(() => ({
+    user,
+    isLoading,
+    isAuthenticated: !!user,
+    login,
+    register,
+    loginWithGoogle,
+    setAuthSession,
+    updateUser,
+    logout,
+    hasRole,
+    hasPermission,
+  }), [user, isLoading, hasRole, hasPermission]);
+
   return (
     <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        isAuthenticated: !!user,
-        login,
-        register,
-        loginWithGoogle,
-        setAuthSession,
-        updateUser,
-        logout,
-      }}
+      value={contextValue}
     >
       {children}
     </AuthContext.Provider>
