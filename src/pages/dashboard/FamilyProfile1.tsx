@@ -1684,7 +1684,7 @@ const FamilyProfile1 = () => {
       </Dialog>
 
       {/* ── Document Image Preview Lightbox ─────────────────────────── */}
-      <Dialog open={!!previewDoc} onOpenChange={(open) => !open && setPreviewDoc(null)}>
+      {/* <Dialog open={!!previewDoc} onOpenChange={(open) => !open && setPreviewDoc(null)}>
         <DialogContent data-lenis-prevent className="max-w-4xl p-2 sm:p-4 rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl">
           <DialogHeader className="px-2 pt-2 pb-0 flex flex-row items-center justify-between gap-2">
             <DialogTitle className="text-base font-semibold truncate max-w-[70%]">
@@ -1718,6 +1718,54 @@ const FamilyProfile1 = () => {
                 src={resolveDocUrl(previewDoc.url)}
                 alt={previewDoc.title}
                 className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain shadow-md"
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog> */}
+            {/* ── Document Image Preview Lightbox ─────────────────────────── */}
+      <Dialog open={!!previewDoc} onOpenChange={(open) => !open && setPreviewDoc(null)}>
+        <DialogContent
+          data-lenis-prevent
+          className="flex flex-col gap-3 w-[calc(100vw-1.5rem)] max-w-4xl max-h-[88dvh] p-3 sm:p-4 overflow-hidden rounded-2xl border-border/25 bg-background/95 backdrop-blur-xl"
+        >
+          <DialogHeader className="shrink-0 flex flex-col gap-2 space-y-0 text-left">
+            {/* pr-8 keeps the title clear of the dialog's close (X) button */}
+            <DialogTitle className="text-base font-semibold truncate pr-8">
+              {previewDoc?.title || "Document Preview"}
+            </DialogTitle>
+            {previewDoc && (
+              <div className="flex items-center gap-2">
+                <a
+                  href={resolveDocUrl(previewDoc.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="form-btn-cancel flex-1 sm:flex-none text-xs flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg touch-manipulation"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t("familyProfile.openInNewTab")}</span>
+                </a>
+                <a
+                  href={resolveDocUrl(previewDoc.url)}
+                  download
+                  className="form-btn-cancel flex-1 sm:flex-none text-xs flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg touch-manipulation"
+                >
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{t("familyProfile.downloadDocument")}</span>
+                </a>
+              </div>
+            )}
+          </DialogHeader>
+
+          <div
+            data-lenis-prevent
+            className="flex-1 min-h-0 overflow-auto rounded-xl bg-muted/20 flex items-center justify-center p-1.5 overscroll-contain"
+          >
+            {previewDoc && (
+              <img
+                src={resolveDocUrl(previewDoc.url)}
+                alt={previewDoc.title}
+                className="max-h-[calc(88dvh-8rem)] w-auto max-w-full rounded-lg object-contain"
               />
             )}
           </div>
