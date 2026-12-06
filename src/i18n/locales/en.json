@@ -1406,10 +1406,13 @@
     "operationFailed": "Operation failed. Please try again."
   },
   "familyForm": {
+    "updateMember": "Update Member",
+    "headLabel": "Head",
     "registerNew": "Register New Family",
     "editFamily": "Edit Family",
     "basicInfo": "Basic Information",
     "addressInfo": "Address Information",
+    "updateMember": "Update Member",
     "familyDetails": "Family Details",
     "additionalNotes": "Additional Notes",
     "updateDescription": "Update family information below",

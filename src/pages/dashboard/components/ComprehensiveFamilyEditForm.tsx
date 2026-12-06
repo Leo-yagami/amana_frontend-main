@@ -1385,7 +1385,7 @@ export default function ComprehensiveFamilyEditForm({
                   editingMemberTempId ? "form-btn-primary" : "form-btn-secondary"
                 )}
               >
-                {editingMemberTempId ? (
+                {/* {editingMemberTempId ? (
                   <>
                     <Save className="h-4 w-4 mr-2" />
                     {t("familyForm.updateMember") || "Update Member"}
@@ -1394,6 +1394,17 @@ export default function ComprehensiveFamilyEditForm({
                   <>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("familyForm.addToFamily")}
+                  </>
+                )} */}
+                {editingMemberTempId ? (
+                  <>
+                    <Save className="h-4 w-4 mr-2" />
+                    {t("familyForm.updateMember", { defaultValue: "Update Member" })}
+                  </>
+                ) : (
+                  <>
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("familyForm.addToFamily", { defaultValue: "Add to Family" })}
                   </>
                 )}
               </Button>
@@ -1474,7 +1485,7 @@ export default function ComprehensiveFamilyEditForm({
                           : "hover:bg-muted/30"
                       )}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      {/* <div className="flex items-center gap-3 min-w-0">
                         {m.photoUrl ? (
                           <div className="w-10 h-10 rounded-full overflow-hidden border flex-shrink-0">
                             <img
@@ -1498,6 +1509,37 @@ export default function ComprehensiveFamilyEditForm({
                               </span>
                             )}
                           </p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {m.ageGroup ? t(`familyForm.age${m.ageGroup.charAt(0).toUpperCase() + m.ageGroup.slice(1)}`) : ""}
+                            {m.age ? ` (${m.age} yrs)` : ""}
+                            {m.relationshipToHead && m.relationshipToHead !== "other" ? ` • ${m.relationshipToHead}` : ""}
+                            {m.gender ? ` • ${t(`common.${m.gender}`)}` : ""}
+                            {m.isOrphan ? ` • Orphan (${m.orphanType})` : ""}
+                            {m.occupation ? ` • ${m.occupation}` : ""}
+                            {m.monthlyIncome ? ` (${m.monthlyIncome} ETB)` : ""}
+                          </p>
+                        </div>
+                      </div> */}
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {m.photoUrl ? (
+                          <div className="w-10 h-10 rounded-full overflow-hidden border shrink-0">
+                            <img src={m.photoUrl} alt={m.fullName} className="w-full h-full object-cover" />
+                          </div>
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center shrink-0 text-muted-foreground">
+                            <User className="h-5 w-5" />
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-medium text-sm text-foreground truncate">{m.fullName}</span>
+                            {m.isFamilyHead && (
+                              <span className="shrink-0 text-[11px] font-semibold bg-primary/15 text-primary px-2 py-0.5 rounded-full">
+                                {t("familyForm.headLabel", { defaultValue: "Head" })}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-muted-foreground truncate">
                             {m.ageGroup ? t(`familyForm.age${m.ageGroup.charAt(0).toUpperCase() + m.ageGroup.slice(1)}`) : ""}
                             {m.age ? ` (${m.age} yrs)` : ""}
