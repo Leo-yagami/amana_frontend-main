@@ -937,7 +937,7 @@ const DonorProfile1 = () => {
                     }}
                     className="event-interactive-row bg-background/25 border border-border/20 rounded-2xl p-4 cursor-pointer group touch-manipulation select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    {/* <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="font-semibold text-sm tabular-nums">
                           {donation.donationType === "monetary"
@@ -972,6 +972,44 @@ const DonorProfile1 = () => {
                           {donation.status}
                         </span>
                         <ExternalLink className="w-3.5 h-3.5 text-muted-foreground/20 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-muted-foreground/50 transition-colors duration-150" />
+                      </div>
+                    </div> */}
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-sm tabular-nums">
+                          {donation.donationType === "monetary"
+                            ? fmt(Number(donation.originalAmount ?? donation.amount) || 0, donation.originalCurrency ?? donation.currency)
+                            : t("dashboard.donationsPage.typeInKind")}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                          <span className="text-[11px] text-muted-foreground">{fmtDate(donation.receivedAt)}</span>
+                          {donation.event && <span className="text-[11px] text-muted-foreground/70">· {donation.event.title}</span>}
+                          {donation.family && <span className="text-[11px] text-muted-foreground/70">· {donation.family.familyName}</span>}
+                        </div>
+                        {donation.notes && <p className="text-xs text-muted-foreground mt-1.5 line-clamp-1">{donation.notes}</p>}
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap sm:shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenExportStudio([donation], "single-receipt");
+                          }}
+                          title="Export Certified Tax Receipt"
+                          className="form-btn-cancel h-8 sm:h-7 px-2.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 touch-manipulation shrink-0"
+                        >
+                          <Download className="w-3 h-3 text-[#0D9488]" />
+                          <span>Receipt</span>
+                        </button>
+                        <span className={cn("text-[10px] font-bold px-2.5 py-0.5 rounded-full border uppercase tracking-wide",
+                          donation.status === "received" ? "text-emerald-500 bg-emerald-500/10 border-emerald-500/20"
+                          : donation.status === "pledged" ? "text-amber-500 bg-amber-500/10 border-amber-500/20"
+                          : "text-muted-foreground bg-muted/20 border-border/20"
+                        )}>
+                          {donation.status}
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 ml-auto sm:ml-0 text-muted-foreground/20 [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-muted-foreground/50 transition-colors duration-150" />
                       </div>
                     </div>
                     {donation.originalCurrency && donation.originalCurrency !== "ETB" && (
