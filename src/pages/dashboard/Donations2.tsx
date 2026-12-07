@@ -6301,8 +6301,57 @@ const DonationSparkline = ({ data = [10, 25, 15, 40, 30, 60, 45, 80, 70, 95] }) 
     </div>
   );
 };
+// Sticky frosted bar. Only `opacity` and `transform` ever animate: the glass
+// (blur, border, shadow) is a static layer that fades in, never a transitioned
+// property, and the bar's own box never changes size (no list reflow).
+const BAR_EASE =
+  "transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
 
-const Donations2 = () => {
+const StickyListBar = ({
+  isScrolled,
+  variant,
+  children,
+}: {
+  isScrolled: boolean;
+  variant: "plain" | "selection";
+  children: React.ReactNode;
+}) => (
+  <div className="sticky top-0 z-30 isolate [transform:translateZ(0)] mb-1">
+    {variant === "selection" && (
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-0 rounded-2xl border border-border/40 bg-muted/30",
+          BAR_EASE,
+          isScrolled ? "opacity-0" : "opacity-100"
+        )}
+      />
+    )}
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute inset-x-0 top-0 rounded-2xl border border-white/20 dark:border-white/10 bg-background/60 backdrop-blur-xl shadow-lg",
+        variant === "plain" ? "-bottom-2" : "bottom-0",
+        BAR_EASE,
+        isScrolled ? "opacity-100" : "opacity-0"
+      )}
+    />
+    <div
+      className={cn(
+        "relative flex items-center justify-between",
+        variant === "plain" ? "gap-2 px-2.5 py-1" : "gap-3 px-3.5 py-2",
+        BAR_EASE,
+        variant === "plain" && isScrolled && "translate-x-1 translate-y-1"
+      )}
+    >
+      {children}
+    </div>
+  </div>
+);
+
+ const Donations2 = () => {
+
+// const Donations2 = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -7733,14 +7782,15 @@ const Donations2 = () => {
               className="relative [overflow-anchor:none] flex-1 min-h-0 overflow-y-auto overflow-x-hidden rounded-t-2xl flex flex-col gap-3.5 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden w-full min-w-0"
             >
               {selectionMode && (
-                <div
-                  className={cn(
-                    "sticky top-0 z-30 isolate [transform:translateZ(0)] flex items-center justify-between gap-3 px-3.5 py-2 mb-1 transition-all duration-300",
-                    isScrolled
-                      ? "bg-background/60 dark:bg-background/60 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg rounded-2xl"
-                      : "bg-muted/30 border border-border/40 rounded-2xl"
-                  )}
-                >
+                // <div
+                //   className={cn(
+                //     "sticky top-0 z-30 isolate [transform:translateZ(0)] flex items-center justify-between gap-3 px-3.5 py-2 mb-1 transition-all duration-300",
+                //     isScrolled
+                //       ? "bg-background/60 dark:bg-background/60 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg rounded-2xl"
+                //       : "bg-muted/30 border border-border/40 rounded-2xl"
+                //   )}
+                // >
+                <StickyListBar isScrolled={isScrolled} variant="selection">
                   <label className="flex flex-1 items-center gap-3 text-xs font-medium text-foreground cursor-pointer select-none">
                     <Checkbox
                       checked={allSelected}
@@ -7758,18 +7808,20 @@ const Donations2 = () => {
                     {sortOrder === "desc" ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
                     {sortOrder === "desc" ? "Newest" : "Oldest"}
                   </Button>
-                </div>
+                {/* // </div> */}
+                </StickyListBar>
               )}
 
               {!selectionMode && sortedDonations.length > 0 && (
-                <div
-                  className={cn(
-                    "sticky top-0 z-30 isolate [transform:translateZ(0)] flex items-center justify-between gap-2 px-2.5 py-1 mb-1 transition-all duration-300",
-                    isScrolled
-                      ? "bg-background/60 dark:bg-background/60 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg px-3.5 py-2 rounded-2xl"
-                      : "bg-transparent border border-transparent py-1 px-2.5 rounded-2xl"
-                  )}
-                >
+                // <div
+                //   className={cn(
+                //     "sticky top-0 z-30 isolate [transform:translateZ(0)] flex items-center justify-between gap-2 px-2.5 py-1 mb-1 transition-all duration-300",
+                //     isScrolled
+                //       ? "bg-background/60 dark:bg-background/60 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg px-3.5 py-2 rounded-2xl"
+                //       : "bg-transparent border border-transparent py-1 px-2.5 rounded-2xl"
+                //   )}
+                // >
+                <StickyListBar isScrolled={isScrolled} variant="plain">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     {sortedDonations.length} shown
                   </span>
@@ -7781,7 +7833,8 @@ const Donations2 = () => {
                     {sortOrder === "desc" ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
                     {sortOrder === "desc" ? "Newest" : "Oldest"}
                   </Button>
-                </div>
+                {/* // </div> */}
+                </StickyListBar>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4 w-full min-w-0">
