@@ -7538,10 +7538,10 @@ const StickyListBar = ({
                 {showInsights ? "Hide Metrics" : "Show Metrics"}
               </Button>
               <Button
-                variant="outline"
+                variant="plain"
                 size="sm"
                 onClick={() => handleOpenExportStudio(exportPool, "executive-ledger")}
-                className="h-9 px-3 rounded-lg border-border/60 bg-background/70 shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/50 [@media(hover:hover)]:hover:border-border text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
+                className="h-9 px-3 rounded-lg border border-border/60 bg-background/70 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
               >
                 <Download className="w-3.5 h-3.5 mr-1.5 text-[#0D9488]" />
                 Export Ledger & Proofs
@@ -8512,11 +8512,7 @@ const StickyListBar = ({
         scope="ledger"
         activeFilters={queryFilters}
         hasExplicitSelection={exportHasExplicitSelection}
-        contextTitle={
-          exportStudioMode === "single-receipt"
-            ? "Single Donation Tax Proof"
-            : `Certified Audit Ledger (${selectedExportDonations.length > 0 ? selectedExportDonations.length : (exportPool.length || donations.length)} records)`
-        }
+        contextTitle={exportStudioMode === "single-receipt" ? "Single Donation Tax Proof" : undefined}
       />
     </div>
   );

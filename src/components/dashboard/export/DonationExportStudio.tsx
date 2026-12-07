@@ -2191,6 +2191,15 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
     : null;
 
   const activeTheme = THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
+  const resolvedContextTitle =
+    contextTitle ??
+    (scope === 'ledger'
+      ? documentType === 'single-receipt'
+        ? 'Single Donation Tax Proof'
+        : isFetchingDonations
+        ? 'Certified Audit Ledger (Loading…)'
+        : `Certified Audit Ledger (${recordsLabel(payload.items.length)})`
+      : undefined);
 
   // Ask the server to issue. It re-reads the donations itself and is idempotent per scope.
   const handleIssue = async () => {
@@ -2298,7 +2307,7 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
             Legal Donation Proof & Export Studio
           </DialogTitle>
           <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
-            {contextTitle || 'Certified tax deduction certificates and donor statements.'}
+            {resolvedContextTitle || 'Certified tax deduction certificates and donor statements.'}
           </DialogDescription>
         </div>
       </div>
@@ -2408,23 +2417,23 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
 
             <div className="grid grid-cols-2 gap-2">
               <Button
-                variant="outline"
+                variant="plain"
                 size="sm"
                 onClick={handleDownloadCsv}
                 disabled={!issued}
                 title={issued ? undefined : 'Issue the proof first'}
-                className="h-9 rounded-xl border-border/30 hover:bg-muted/50 text-xs font-medium transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+                className="h-9 rounded-xl border border-border/60 bg-background/70 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                 Audited CSV
               </Button>
               <Button
-                variant="outline"
+                variant="plain"
                 size="sm"
                 onClick={handlePrint}
                 disabled={!issued || isPrinting || isCompiling}
                 title={issued ? undefined : 'Issue the proof first'}
-                className="h-9 rounded-xl border-border/30 hover:bg-muted/50 text-xs font-medium transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+                className="h-9 rounded-xl border border-border/60 bg-background/70 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
               >
                 {isPrinting ? (
                   <>
@@ -2468,7 +2477,7 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
               Donation proof & export
             </DialogTitle>
             <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
-              {contextTitle || 'Receipts and annual statements'}
+              {resolvedContextTitle || 'Receipts and annual statements'}
             </DialogDescription>
           </div>
           <button
@@ -2606,24 +2615,24 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
             </Button>
           )}
           <Button
-            variant="outline"
+            variant="plain"
             size="icon"
             onClick={handleDownloadCsv}
             disabled={!issued}
             aria-label="Download audited CSV"
             title={issued ? 'Audited CSV' : 'Issue the proof first'}
-            className="h-12 w-12 shrink-0 rounded-xl border-border/40 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+            className="h-12 w-12 shrink-0 rounded-xl border border-border/60 bg-background/70 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
           >
             <FileSpreadsheet className="size-[18px]" />
           </Button>
           <Button
-            variant="outline"
+            variant="plain"
             size="icon"
             onClick={handlePrint}
             disabled={!issued || isPrinting || isCompiling}
             aria-label="Print"
             title={issued ? 'Print' : 'Issue the proof first'}
-            className="h-12 w-12 shrink-0 rounded-xl border-border/40 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97]"
+            className="h-12 w-12 shrink-0 rounded-xl border border-border/60 bg-background/70 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
           >
             {isPrinting ? (
               <Loader2 className="size-[18px] animate-spin" />

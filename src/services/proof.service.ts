@@ -42,15 +42,20 @@ export class ProofApiError extends Error {
 // Same-origin `/api` (your Vercel / Pages proxy) unless VITE_API_URL says otherwise.
 // Cookies ride along because auth is the JWT cookie. Swap this for your axios instance if you prefer.
 const BASE: string =
-  (((import.meta as any).env?.VITE_API_URL as string | undefined) ?? '/api').replace(/\/$/, '');
+  (((import.meta as any).env?.VITE_API_URL as string | undefined)?.trim() || '/api').replace(/\/$/, '');
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
+  const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : null;
   try {
     res = await fetch(`${BASE}${path}`, {
       credentials: 'include',
       ...init,
-      headers: { Accept: 'application/json', ...(init.headers || {}) },
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init.headers || {}),
+      },
     });
   } catch {
     throw new ProofApiError(0, 'network', 'Network error. Check your connection and try again.');
