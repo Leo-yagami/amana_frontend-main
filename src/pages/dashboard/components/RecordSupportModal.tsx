@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Plus, X, Loader2, Heart, Package, Calendar } from "lucide-react";
+import { Plus, X, Heart, Package, Calendar } from "lucide-react";
 import { supportHistoryApi, donorApi } from "@/services/api.service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ import { scrollToFirstError } from "@/lib/form-accessibility";
 import { AccessibleFormField } from "@/components/form/AccessibleFormField";
 import { ResponsiveModal } from "@/components/form/ResponsiveModal";
 import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { FormActionsBar } from "@/components/form/FormActionsBar";
 
 const NS = "dashboard.recordSupport";
 
@@ -120,12 +121,18 @@ const RecordSupportModal: React.FC<RecordSupportModalProps> = ({
   });
 
   // LocalStorage draft autosave
-  const { clearDraft } = useFormDraft<{
+  const {
+    hasDraft,
+    draftTimestamp,
+    clearDraft,
+    isSaving: isDraftSaving,
+  } = useFormDraft<{
     formData: SupportFormData;
     items: SupportItem[];
   }>({
     key: `record_support_${targetType}_${targetId}`,
     data: { formData, items },
+    isDirty,
     enabled: open,
     onRestore: (saved) => {
       if (saved.formData) setFormData(saved.formData);
@@ -560,34 +567,26 @@ const RecordSupportModal: React.FC<RecordSupportModalProps> = ({
           </div>
 
           {/* Actions */}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-3 border-t border-border/60">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => requestSafeClose(onClose)}
-              disabled={loading}
-              className="w-full sm:w-auto"
-            >
-              {t(`${NS}.cancel`) || "Cancel"}
-            </Button>
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full sm:w-auto min-w-[140px] font-semibold"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t(`${NS}.recording`) || "Recording..."}
-                </>
-              ) : (
-                <>
-                  <Heart className="mr-2 h-4 w-4 text-rose-300" />
-                  {t(`${NS}.recordSupportBtn`) || "Record Support"}
-                </>
-              )}
-            </Button>
-          </div>
+          <FormActionsBar
+            isSticky={false}
+            draftStatus={{
+              isSaving: isDraftSaving,
+              hasDraft,
+              lastSaved: draftTimestamp,
+              hasRequiredFields:
+                Boolean(formData.supportType) &&
+                Boolean(formData.supportDate) &&
+                (formData.supportType !== "financial" ||
+                  (Boolean(formData.amountValue) && parseFloat(formData.amountValue) > 0)),
+            }}
+            submitLabel={t(`${NS}.recordSupportBtn`) || "Record Support"}
+            submitIcon={<Heart className="mr-2 h-4 w-4 text-current" />}
+            cancelLabel={t(`${NS}.cancel`) || "Cancel"}
+            onCancel={() => requestSafeClose(onClose)}
+            isSubmitting={loading}
+            isDisabled={loading}
+            className="pt-3.5 border-border/50"
+          />
         </form>
       </ResponsiveModal>
 

@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar as CalendarIcon,
-  Loader2,
   CalendarDays,
   MapPin,
   RotateCcw,
@@ -41,6 +40,7 @@ import { scrollToFirstError } from "@/lib/form-accessibility";
 import { AccessibleFormField } from "@/components/form/AccessibleFormField";
 import { ResponsiveModal } from "@/components/form/ResponsiveModal";
 import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { FormActionsBar } from "@/components/form/FormActionsBar";
 
 interface EventFormModalProps {
   open: boolean;
@@ -129,11 +129,13 @@ const EventFormModal: React.FC<EventFormModalProps> = ({ open, onClose, event })
 
   // Draft autosave (create mode only)
   const {
+    hasDraft,
     showRestoreBanner,
     draftTimestamp,
     restoreDraft,
     dismissRestoreBanner,
     clearDraft,
+    isSaving: isDraftSaving,
   } = useFormDraft<EventFormData>({
     key: `event_form_${event?._id || "create"}`,
     data: formData,
@@ -162,6 +164,7 @@ const EventFormModal: React.FC<EventFormModalProps> = ({ open, onClose, event })
   } = useUnsavedChanges({
     isDirty,
     onConfirmDiscard: () => {
+      clearDraft();
       onClose();
     },
   });
@@ -630,35 +633,34 @@ const EventFormModal: React.FC<EventFormModalProps> = ({ open, onClose, event })
           </div>
 
           {/* Actions */}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-3.5 border-t border-border/50">
-            <Button
-              type="button"
-              variant="plain"
-              onClick={() => requestSafeClose(onClose)}
-              disabled={isLoading}
-              className="form-btn-cancel w-full sm:w-auto h-11 sm:h-9 px-4 rounded-xl text-sm font-medium touch-manipulation"
-            >
-              {t(`${NS}.cancel`, "Cancel")}
-            </Button>
-            <Button
-              type="submit"
-              variant="plain"
-              disabled={isLoading}
-              className="form-btn-primary w-full sm:w-auto min-w-[150px] h-11 sm:h-9 px-5 rounded-xl text-sm font-semibold touch-manipulation"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <CalendarDays className="mr-2 h-4 w-4 text-current" />
-                  {isEditMode ? t(`${NS}.update`, "Update Event") : t(`${NS}.create`, "Create Event")}
-                </>
-              )}
-            </Button>
-          </div>
+          <FormActionsBar
+            isSticky={false}
+            draftStatus={
+              !isEditMode
+                ? {
+                    isSaving: isDraftSaving,
+                    hasDraft,
+                    lastSaved: draftTimestamp,
+                    hasRequiredFields:
+                      formData.title.trim().length > 0 && Boolean(formData.eventType),
+                  }
+                : undefined
+            }
+            submitLabel={
+              isEditMode ? t(`${NS}.update`, "Update Event") : t(`${NS}.create`, "Create Event")
+            }
+            submitIcon={<CalendarDays className="mr-2 h-4 w-4 text-current" />}
+            cancelLabel={t(`${NS}.cancel`, "Cancel")}
+            onCancel={() =>
+              requestSafeClose(() => {
+                clearDraft();
+                onClose();
+              })
+            }
+            isSubmitting={isLoading}
+            isDisabled={isLoading}
+            className="pt-3.5 border-border/50"
+          />
         </form>
       </ResponsiveModal>
 

@@ -178,19 +178,6 @@ export default function ComprehensiveFamilyForm() {
     beneficiaries.length > 0
   );
 
-  // Unsaved changes protection
-  const {
-    showConfirmModal,
-    requestSafeClose,
-    confirmDiscard,
-    cancelDiscard,
-  } = useUnsavedChanges({
-    isDirty,
-    onConfirmDiscard: () => {
-      navigate("/dashboard/families");
-    },
-  });
-
   // Local storage draft autosave
   const {
     hasDraft,
@@ -217,6 +204,20 @@ export default function ComprehensiveFamilyForm() {
         title: "Draft restored",
         description: "Your previous unsaved form session has been restored.",
       });
+    },
+  });
+
+  // Unsaved changes protection
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      clearDraft();
+      navigate("/dashboard/families");
     },
   });
 
@@ -1416,7 +1417,12 @@ export default function ComprehensiveFamilyForm() {
           isSubmitting={loading}
           isSavingAndAdding={savingAnother}
           isDisabled={loading || savingAnother}
-          onCancel={() => requestSafeClose(() => navigate("/dashboard/families"))}
+          onCancel={() =>
+            requestSafeClose(() => {
+              clearDraft();
+              navigate("/dashboard/families");
+            })
+          }
           saveAndAddAnotherLabel="Save & Add Another"
           onSaveAndAddAnother={() => handleFormSubmit(undefined, true)}
           draftStatus={{

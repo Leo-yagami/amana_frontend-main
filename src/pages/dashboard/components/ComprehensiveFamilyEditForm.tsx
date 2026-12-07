@@ -176,19 +176,6 @@ export default function ComprehensiveFamilyEditForm({
   const currentSnapshot = JSON.stringify({ familyData, documents, members });
   const isDirty = initialSnapshot !== "" && initialSnapshot !== currentSnapshot;
 
-  // Unsaved changes protection
-  const {
-    showConfirmModal,
-    requestSafeClose,
-    confirmDiscard,
-    cancelDiscard,
-  } = useUnsavedChanges({
-    isDirty,
-    onConfirmDiscard: () => {
-      navigate(`/dashboard/families/${familyId}`);
-    },
-  });
-
   // LocalStorage draft autosave for edit mode
   const {
     hasDraft,
@@ -215,6 +202,20 @@ export default function ComprehensiveFamilyEditForm({
         title: "Draft restored",
         description: "Your unsaved edits for this family have been restored.",
       });
+    },
+  });
+
+  // Unsaved changes protection
+  const {
+    showConfirmModal,
+    requestSafeClose,
+    confirmDiscard,
+    cancelDiscard,
+  } = useUnsavedChanges({
+    isDirty,
+    onConfirmDiscard: () => {
+      clearDraft();
+      navigate(`/dashboard/families/${familyId}`);
     },
   });
 
@@ -1605,7 +1606,12 @@ export default function ComprehensiveFamilyEditForm({
           cancelLabel={t("common.cancel") || "Cancel"}
           isSubmitting={loading}
           isDisabled={loading}
-          onCancel={() => requestSafeClose(() => navigate(`/dashboard/families/${familyId}`))}
+          onCancel={() =>
+            requestSafeClose(() => {
+              clearDraft();
+              navigate(`/dashboard/families/${familyId}`);
+            })
+          }
           draftStatus={{
             hasDraft,
             isSaving: isDraftSaving,

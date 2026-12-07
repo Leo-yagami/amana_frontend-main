@@ -1029,6 +1029,7 @@ import { scrollToFirstError } from "@/lib/form-accessibility";
 import { AccessibleFormField } from "@/components/form/AccessibleFormField";
 import { ResponsiveModal } from "@/components/form/ResponsiveModal";
 import { UnsavedChangesDialog } from "@/components/form/UnsavedChangesDialog";
+import { FormActionsBar } from "@/components/form/FormActionsBar";
 
 interface RecordEventSupportModalProps {
   open: boolean;
@@ -1157,11 +1158,13 @@ const RecordEventSupportModal: React.FC<RecordEventSupportModalProps> = ({
 
   // Draft autosave with restore banner
   const {
+    hasDraft,
     showRestoreBanner,
     draftTimestamp,
     restoreDraft,
     dismissRestoreBanner,
     clearDraft,
+    isSaving: isDraftSaving,
   } = useFormDraft<{
     formData: SupportFormData;
     items: SupportItem[];
@@ -1191,6 +1194,7 @@ const RecordEventSupportModal: React.FC<RecordEventSupportModalProps> = ({
   } = useUnsavedChanges({
     isDirty,
     onConfirmDiscard: () => {
+      clearDraft();
       resetForm();
       onClose();
     },
@@ -1937,37 +1941,33 @@ const RecordEventSupportModal: React.FC<RecordEventSupportModalProps> = ({
           </div>
 
           {/* Form Actions */}
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 sm:gap-3 pt-3.5 border-t border-border/50">
-            <Button
-              type="button"
-              variant="plain"
-              onClick={() => requestSafeClose(onClose)}
-              disabled={loading}
-              className="form-btn-cancel w-full sm:w-auto h-11 sm:h-9 px-4 rounded-xl text-sm font-medium touch-manipulation"
-            >
-              {t(`${NS}.cancel`, "Cancel")}
-            </Button>
-            <Button
-              type="submit"
-              variant="plain"
-              disabled={loading || selectedFamilyIds.length === 0}
-              className="form-btn-primary w-full sm:w-auto min-w-[170px] h-11 sm:h-9 px-5 rounded-xl text-sm font-semibold touch-manipulation"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {t(`${NS}.recording`, "Recording...")}
-                </>
-              ) : (
-                <>
-                  <Heart className="mr-2 h-4 w-4 text-current" />
-                  {t(`${NS}.submit`, "Record Support ({{count}} families)", {
-                    count: selectedFamilyIds.length,
-                  })}
-                </>
-              )}
-            </Button>
-          </div>
+          <FormActionsBar
+            isSticky={false}
+            draftStatus={{
+              isSaving: isDraftSaving,
+              hasDraft,
+              lastSaved: draftTimestamp,
+              hasRequiredFields:
+                selectedFamilyIds.length > 0 &&
+                Boolean(formData.supportType) &&
+                Boolean(formData.supportDate),
+            }}
+            submitLabel={t(`${NS}.submit`, "Record Support ({{count}} families)", {
+              count: selectedFamilyIds.length,
+            })}
+            submitIcon={<Heart className="mr-2 h-4 w-4 text-current" />}
+            cancelLabel={t(`${NS}.cancel`, "Cancel")}
+            onCancel={() =>
+              requestSafeClose(() => {
+                clearDraft();
+                resetForm();
+                onClose();
+              })
+            }
+            isSubmitting={loading}
+            isDisabled={loading || selectedFamilyIds.length === 0}
+            className="pt-3.5 border-border/50"
+          />
         </form>
       </ResponsiveModal>
 
