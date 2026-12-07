@@ -1786,7 +1786,7 @@ const Donors1 = () => {
       next.delete("search");
       return next;
     }, { replace: true });
-    searchInputRef.current?.focus({ preventScroll: true });
+    // searchInputRef.current?.focus({ preventScroll: true });
   }, [setSearchParams]);
 
   const handleClearSearch = useCallback(() => {
@@ -1804,7 +1804,7 @@ const Donors1 = () => {
       next.delete("search");
       return next;
     }, { replace: true });
-    searchInputRef.current?.focus({ preventScroll: true });
+    // searchInputRef.current?.focus({ preventScroll: true });
   }, [setSearchParams]);
 
   const handleSearchChange = (value: string) => {
