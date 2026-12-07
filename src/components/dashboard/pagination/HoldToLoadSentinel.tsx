@@ -4032,12 +4032,14 @@ const HLS_CSS = `
   }
 }
 
-/* Neutral hover rim: idle only, so it never overrides an accent rim */
-.hls-capsule[data-status="idle"]:hover {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--hls-border) 60%, currentColor),
-    inset 0 1px 0 0 var(--hls-inner-hi),
-    0 14px 32px -6px var(--hls-shadow);
+/* Neutral hover rim: idle only, pointer-fine only so touch taps never stick */
+@media (hover: hover) and (pointer: fine) {
+  .hls-capsule[data-status="idle"]:hover {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--hls-border) 60%, currentColor),
+      inset 0 1px 0 0 var(--hls-inner-hi),
+      0 14px 32px -6px var(--hls-shadow);
+  }
 }
 
 .hls-capsule[data-status="holding"],
@@ -4050,7 +4052,7 @@ const HLS_CSS = `
 }
 
 .hls-capsule:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.97);
 }
 
 /* Recessed rotary tension well */
@@ -4215,12 +4217,15 @@ const HLS_CSS = `
 @media (max-width: 639px) {
   .hls-capsule {
     width: 100%;
+    height: 52px;
     gap: 10px;
-    padding: 0 10px 0 8px;
+    padding: 0 12px 0 10px;
+    border-radius: 16px;
   }
   .hls-badge {
-    min-width: 48px;
-    padding: 0 7px;
+    height: 26px;
+    min-width: 50px;
+    padding: 0 8px;
   }
 }
 .hls-capsule[data-status="holding"] .hls-badge,
@@ -4536,6 +4541,8 @@ export const HoldToLoadSentinel: React.FC<HoldToLoadSentinelProps> = ({
   useEffect(() => {
     if (effectiveHasError) {
       setIsPendingClickLoad(false);
+      // Allow auto-load / scroll retry again after an error clears
+      autoTriggeredPageRef.current = null;
     }
   }, [effectiveHasError]);
 
@@ -4694,7 +4701,7 @@ export const HoldToLoadSentinel: React.FC<HoldToLoadSentinelProps> = ({
         ref={sentinelRef}
         data-status={status}
         data-slow={isSlow ? "true" : "false"}
-        className={`hls-root py-4 sm:py-5 px-3 sm:px-5 pb-16 sm:pb-5 flex items-center justify-between gap-3 sm:gap-4 select-none w-full max-w-full ${className}`}
+        className={`hls-root py-4 sm:py-5 px-3 sm:px-5 pb-6 sm:pb-5 flex items-center justify-between gap-3 sm:gap-4 select-none w-full max-w-full ${className}`}
       >
         {/* Left Horizon Rule + Inward Tension Filament */}
         <div className="relative flex-1 hidden sm:flex items-center" aria-hidden="true">
@@ -4834,7 +4841,7 @@ export const HoldToLoadSentinel: React.FC<HoldToLoadSentinelProps> = ({
                     Keep holding ({pct}%)
                   </span>
                 ) : autoLoadActive ? (
-                  <span>Loads more as you scroll</span>
+                  <span>Tap or scroll to load more</span>
                 ) : (
                   <span>Hold on scroll down to load more</span>
                 )}

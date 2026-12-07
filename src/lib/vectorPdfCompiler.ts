@@ -840,8 +840,9 @@ interface Line {
 export const buildProofPdfDoc = (
   payload: ExportProofPayload,
   theme: DocumentTheme = 'archival-sand',
-  options?: { grainDataUrl?: string | null }
+  options?: { grainDataUrl?: string | null; includeFooter?: boolean }
 ): jsPDF => {
+  const includeFooter = options?.includeFooter ?? true;
   const c = THEME_CONFIGS[theme];
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
   const pw = doc.internal.pageSize.getWidth();
@@ -855,7 +856,7 @@ export const buildProofPdfDoc = (
   const CW = X1 - X0;
   const TOP = E(4.6); // pt-[4.6em]
   // Content must clear pb-[4.6em] and the footer band (only the last page gets the band).
-  const safeBottom = ph - E(BAND_EM) - E(4.6);
+  const safeBottom = includeFooter ? ph - E(BAND_EM) - E(4.6) : ph - E(4.6);
   // Ledger rows may use the whole page; only the closing blocks (totals, fields) must clear the band.
   const rowBottom = ph - E(4.6);
 
@@ -1078,7 +1079,9 @@ export const buildProofPdfDoc = (
   ]);
 
   /* ---- Footer band: last page only ---- */
-  drawFooterBand(doc, theme, pw, ph, em, c, options?.grainDataUrl);
+  if (includeFooter) {
+    drawFooterBand(doc, theme, pw, ph, em, c, options?.grainDataUrl);
+  }
 
   return doc;
 };
@@ -1090,25 +1093,29 @@ export const buildProofPdfDoc = (
 export const downloadProofPdf = async (
   payload: ExportProofPayload,
   theme: DocumentTheme = 'archival-sand',
-  filename?: string
+  filename?: string,
+  options?: { includeFooter?: boolean }
 ): Promise<void> => {
+  const includeFooter = options?.includeFooter ?? true;
   let grainDataUrl: string | null = null;
-  try {
-    const res = await fetch(GRAIN[theme]);
-    if (res.ok) {
-      const blob = await res.blob();
-      grainDataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
+  if (includeFooter) {
+    try {
+      const res = await fetch(GRAIN[theme]);
+      if (res.ok) {
+        const blob = await res.blob();
+        grainDataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        });
+      }
+    } catch {
+      // Texture unreachable: the band falls back to its flat black point.
     }
-  } catch {
-    // Texture unreachable: the band falls back to its flat black point.
   }
 
-  const doc = buildProofPdfDoc(payload, theme, { grainDataUrl });
+  const doc = buildProofPdfDoc(payload, theme, { grainDataUrl, includeFooter });
   doc.save(filename || `${payload.serialNumber.toLowerCase()}-${theme}.pdf`);
 };
 
@@ -1120,23 +1127,8 @@ export const printProofPdf = async (
   payload: ExportProofPayload,
   theme: DocumentTheme = 'archival-sand'
 ): Promise<void> => {
-  let grainDataUrl: string | null = null;
-  try {
-    const res = await fetch(GRAIN[theme]);
-    if (res.ok) {
-      const blob = await res.blob();
-      grainDataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-      });
-    }
-  } catch {
-    // Texture unreachable: the band falls back to its flat black point.
-  }
-
-  const doc = buildProofPdfDoc(payload, theme, { grainDataUrl });
+  // Printing always omits the decorative footer band so ink isn't wasted on paper.
+  const doc = buildProofPdfDoc(payload, theme, { grainDataUrl: null, includeFooter: false });
 
   // In non-browser / test environments, building the document is sufficient
   if (typeof window === 'undefined' || typeof document === 'undefined') {
@@ -1149,14 +1141,16 @@ export const printProofPdf = async (
   const blob = doc.output('blob');
   const blobUrl = URL.createObjectURL(blob);
 
-  // Hidden print iframe to print only the vector document without rendering modal chrome
+  // Offscreen 1x1 transparent iframe (0x0 iframes can prevent Chrome/Edge from initializing the PDF plugin)
   const iframe = document.createElement('iframe');
   iframe.setAttribute('data-sheet-print-frame', 'true');
   iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
+  iframe.style.left = '-9999px';
+  iframe.style.top = '0';
+  iframe.style.width = '1px';
+  iframe.style.height = '1px';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
   iframe.style.border = '0';
   iframe.src = blobUrl;
 

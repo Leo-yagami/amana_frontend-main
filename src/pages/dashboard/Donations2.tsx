@@ -2887,7 +2887,7 @@
 // import { Checkbox } from "@/components/ui/checkbox";
 // import { Calendar as CalendarPicker } from "@/components/ui/calendar";
 // import type { DateRange } from "react-day-picker";
-// import { format, isSameDay, startOfYear, subDays } from "date-fns";
+// import { format, isSameDay, startOfYear, subDays, subMonths } from "date-fns";
 // import { DonationExportStudio } from "@/components/dashboard/export/DonationExportStudio";
 // import type { DocumentType } from "@/types/export";
 // import { useToast } from "@/hooks/use-toast";
@@ -5581,7 +5581,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Calendar as CalendarPicker } from "@/components/ui/calendar";
 import type { DateRange } from "react-day-picker";
-import { format, isSameDay, startOfYear, subDays } from "date-fns";
+import { format, isSameDay, startOfYear, subDays, subMonths } from "date-fns";
 import { DonationExportStudio } from "@/components/dashboard/export/DonationExportStudio";
 import type { DocumentType } from "@/types/export";
 import { useToast } from "@/hooks/use-toast";
@@ -6547,6 +6547,7 @@ const StickyListBar = ({
   const [showFilterSheet, setShowFilterSheet] = useState(false);
   const [exportStudioOpen, setExportStudioOpen] = useState(false);
   const [exportStudioMode, setExportStudioMode] = useState<DocumentType>("executive-ledger");
+  const [exportHasExplicitSelection, setExportHasExplicitSelection] = useState(false);
   const [selectedExportDonations, setSelectedExportDonations] = useState<any[]>([]);
 
   // Floating Docks
@@ -6568,23 +6569,39 @@ const StickyListBar = ({
   // Presets for filters
   const today = new Date();
   const yesterday = subDays(today, 1);
-  const presets = [
+  const presets: { label: string; key: string; from?: Date; to?: Date }[] = [
+    { label: "All Time", key: "all", from: undefined, to: undefined },
     { label: "Today", key: "today", from: today, to: today },
     { label: "Yesterday", key: "yesterday", from: yesterday, to: yesterday },
+    { label: "Last 3 Months", key: "3m", from: subMonths(today, 3), to: today },
     { label: "This Year", key: "this_year", from: startOfYear(today), to: today },
+    { label: "Last 12 Months", key: "12m", from: subMonths(today, 12), to: today },
   ];
-  const applyPreset = (from: Date, to: Date) => {
-    setDateRange({ from, to });
-    setFilters((prev) => ({
-      ...prev,
-      startDate: format(from, "yyyy-MM-dd"),
-      endDate: format(to, "yyyy-MM-dd"),
-      page: 1,
-    }));
+  const applyPreset = (from?: Date, to?: Date) => {
+    if (from && to) {
+      setDateRange({ from, to });
+      setFilters((prev) => ({
+        ...prev,
+        startDate: format(from, "yyyy-MM-dd"),
+        endDate: format(to, "yyyy-MM-dd"),
+        page: 1,
+      }));
+    } else {
+      setDateRange(undefined);
+      setFilters((prev) => ({
+        ...prev,
+        startDate: undefined,
+        endDate: undefined,
+        page: 1,
+      }));
+    }
     setRangeOpen(false);
   };
-  const isPresetActive = (from: Date, to: Date) => {
-    return dateRange?.from && dateRange?.to && isSameDay(dateRange.from, from) && isSameDay(dateRange.to, to);
+  const isPresetActive = (from?: Date, to?: Date) => {
+    if (from && to) {
+      return Boolean(dateRange?.from && dateRange?.to && isSameDay(dateRange.from, from) && isSameDay(dateRange.to, to));
+    }
+    return !dateRange?.from && !dateRange?.to;
   };
 
   // FIX 2: these global listeners are pointer-device only. On touch, browsers
@@ -6710,8 +6727,8 @@ const StickyListBar = ({
     if (trendData && trendData.length > 0) {
       return trendData;
     }
-    return chartDataSets[timeRange] || [];
-  }, [trendData, timeRange]);
+    return isTrendsLoading ? [] : (chartDataSets[timeRange] || []);
+  }, [trendData, isTrendsLoading, timeRange]);
 
   const computedPeriodTotal = useMemo(() => {
     return activeChartData.reduce((sum: number, d: any) => sum + (d.amount || 0) + (d.inKind || 0), 0);
@@ -7395,10 +7412,11 @@ const StickyListBar = ({
 
   const allSelected = sortedDonations.length > 0 && selectedIds.size === sortedDonations.length;
 
-  const handleOpenExportStudio = useCallback((targetDonations?: any[], mode: DocumentType = "executive-ledger") => {
+  const handleOpenExportStudio = useCallback((targetDonations?: any[], mode: DocumentType = "executive-ledger", explicitSelection = false) => {
     const list = targetDonations && targetDonations.length > 0 ? targetDonations : (exportPool.length > 0 ? exportPool : donations);
     setSelectedExportDonations(list);
     setExportStudioMode(mode);
+    setExportHasExplicitSelection(explicitSelection);
     setExportStudioOpen(true);
   }, [exportPool, donations]);
 
@@ -7407,12 +7425,12 @@ const StickyListBar = ({
     if (d.isDeleted) {
       return [
         { key: "view", label: "View Receipt", icon: Eye, run: () => navigate(`/dashboard/donations/${d._id}`) },
-        { key: "exportProof", label: "Certified Legal Proof", icon: Download, run: () => handleOpenExportStudio([d], "single-receipt") },
+        { key: "exportProof", label: "Certified Legal Proof", icon: Download, run: () => handleOpenExportStudio([d], "single-receipt", true) },
       ];
     }
     return [
       { key: "view", label: "View Receipt", icon: Eye, run: () => navigate(`/dashboard/donations/${d._id}`) },
-      { key: "exportProof", label: "Certified Legal Proof", icon: Download, run: () => handleOpenExportStudio([d], "single-receipt") },
+      { key: "exportProof", label: "Certified Legal Proof", icon: Download, run: () => handleOpenExportStudio([d], "single-receipt", true) },
       { key: "edit", label: "Edit Record", icon: Edit2, run: () => navigate(`/dashboard/donations/edit/${d._id}`) },
       { key: "delete", label: "Delete", icon: Trash2, tone: "destructive", run: () => handleDelete(d._id) },
     ];
@@ -7496,7 +7514,7 @@ const StickyListBar = ({
           <div className="flex items-center gap-2 shrink-0">
             <Button
               onClick={() => navigate("/dashboard/donations/new")}
-              className="h-11 lg:h-9 px-3.5 lg:px-4 rounded-xl lg:rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 hover:opacity-90 active:opacity-80 text-xs font-medium shadow-sm"
+              className="h-11 lg:h-9 px-3.5 lg:px-4 rounded-xl lg:rounded-lg bg-[#0D9488] text-white [@media(hover:hover)]:hover:bg-[#0F766E] text-xs font-medium shadow-[0_1px_2px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.16)] touch-manipulation transition-[background-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
             >
               <Plus className="w-4 h-4 lg:w-3.5 lg:h-3.5 lg:mr-1.5" />
               <span className="hidden sm:inline">New Donation</span>
@@ -7504,11 +7522,27 @@ const StickyListBar = ({
             </Button>
 
             <div className="hidden xl:flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={toggleInsights} className="h-9 px-3 text-xs text-muted-foreground hover:text-foreground">
-                {showInsights ? <ChevronUp className="w-4 h-4 mr-1.5" /> : <ChevronDown className="w-4 h-4 mr-1.5" />}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={toggleInsights}
+                aria-expanded={showInsights}
+                className="h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground [@media(hover:hover)]:hover:bg-muted/50 [@media(hover:hover)]:hover:text-foreground transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
+              >
+                <ChevronDown
+                  className={cn(
+                    "w-3.5 h-3.5 mr-1.5 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                    showInsights && "rotate-180"
+                  )}
+                />
                 {showInsights ? "Hide Metrics" : "Show Metrics"}
               </Button>
-              <Button variant="outline" size="sm" onClick={() => handleOpenExportStudio(exportPool, "executive-ledger")} className="h-9 px-3 rounded-lg border-border hover:bg-muted/50 text-xs font-medium">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleOpenExportStudio(exportPool, "executive-ledger")}
+                className="h-9 px-3 rounded-lg border-border/60 bg-background/70 shadow-[0_1px_2px_rgba(0,0,0,0.04)] [@media(hover:hover)]:hover:bg-muted/50 [@media(hover:hover)]:hover:border-border text-xs font-medium transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"
+              >
                 <Download className="w-3.5 h-3.5 mr-1.5 text-[#0D9488]" />
                 Export Ledger & Proofs
               </Button>
@@ -7522,12 +7556,12 @@ const StickyListBar = ({
                   className={cn(
                     "xl:hidden group relative h-11 w-11 p-0 rounded-xl",
                     "border border-border/70 bg-background/60 text-foreground",
-                    "hover:bg-muted hover:border-border hover:text-foreground",
-                    "active:bg-muted/90 active:scale-100",
+                    "[@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:border-border [@media(hover:hover)]:hover:text-foreground",
+                    "active:bg-muted/90 active:scale-[0.96]",
                     "data-[state=open]:bg-muted data-[state=open]:border-border data-[state=open]:text-foreground",
                     "focus:outline-none focus-visible:outline-none focus:ring-0 focus-visible:ring-0",
                     "touch-manipulation select-none",
-                    "transition-colors duration-150"
+                    "transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
                   )}
                 >
                   <MoreHorizontal className="w-5 h-5 text-foreground/85 group-hover:text-foreground transition-colors shrink-0" />
@@ -7536,7 +7570,7 @@ const StickyListBar = ({
               <DropdownMenuContent
                 align="end"
                 data-lenis-prevent
-                className="w-56 rounded-xl shadow-xl border border-border/60 bg-popover text-popover-foreground p-1 z-50"
+                className="w-56 origin-[var(--radix-dropdown-menu-content-transform-origin)] rounded-xl shadow-xl border border-border/50 bg-popover/95 backdrop-blur-xl text-popover-foreground p-1 z-50 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
               >
                 <DropdownMenuLabel className="text-[11px] uppercase tracking-wider text-muted-foreground">Donations</DropdownMenuLabel>
                 <DropdownMenuItem onClick={() => handleOpenExportStudio(exportPool, "executive-ledger")} className="rounded-lg cursor-pointer min-h-[44px]">
@@ -7674,23 +7708,33 @@ const StickyListBar = ({
         {/* ── TOOLBAR ── */}
         <div className="flex items-center gap-2 lg:gap-3 pt-1 pb-3 border-b border-border/40">
           <div className="relative group flex-1 lg:max-w-xs">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-emerald-500 transition-colors pointer-events-none" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-[#0D9488] transition-colors duration-150 pointer-events-none" />
             <Input
               placeholder="Search by reference, name..."
               value={filters.search}
               onChange={handleSearch}
-              className="pl-9 h-11 lg:h-9 bg-muted/30 lg:bg-transparent border-transparent hover:bg-muted/40 focus:bg-background focus:border-emerald-500/30 focus:ring-4 focus:ring-emerald-500/10 shadow-none rounded-xl lg:rounded-lg text-sm transition-all"
+              className="pl-9 pr-8 h-11 lg:h-9 bg-muted/35 lg:bg-muted/25 border-border/30 lg:border-transparent [@media(hover:hover)]:hover:bg-muted/50 focus:bg-background focus:border-[#0D9488]/40 focus:ring-2 focus:ring-[#0D9488]/15 shadow-none rounded-xl lg:rounded-lg text-sm transition-[background-color,border-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
             />
+            {filters.search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setFilters((prev) => ({ ...prev, search: "", page: 1 }))}
+                className="absolute right-2 top-1/2 -translate-y-1/2 flex size-6 items-center justify-center rounded-md text-muted-foreground [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground touch-manipulation transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.9] motion-reduce:transition-none"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <Button
             variant="outline"
             onClick={() => setShowFilterSheet(true)}
             className={cn(
-              "group lg:hidden relative h-11 shrink-0 gap-2 rounded-xl text-xs font-medium transition-all active:scale-[0.97]",
+              "group lg:hidden relative h-11 shrink-0 gap-2 rounded-xl text-xs font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none",
               activeFilterCount > 0
-                ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-500 hover:border-emerald-500/70"
-                : "border-border/60 bg-background/50 hover:bg-muted/80 text-foreground hover:text-foreground hover:border-border px-3.5"
+                ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 [@media(hover:hover)]:hover:bg-emerald-500/20 [@media(hover:hover)]:hover:text-emerald-500 [@media(hover:hover)]:hover:border-emerald-500/70"
+                : "border-border/60 bg-background/50 [@media(hover:hover)]:hover:bg-muted/80 text-foreground [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border px-3.5"
             )}
           >
             <SlidersHorizontal className={cn(
@@ -7713,10 +7757,10 @@ const StickyListBar = ({
             }}
             aria-label={selectionMode ? "Exit selection mode" : "Enter selection mode"}
             className={cn(
-              "group lg:hidden h-11 w-11 shrink-0 p-0 rounded-xl transition-all active:scale-[0.97]",
+              "group lg:hidden h-11 w-11 shrink-0 p-0 rounded-xl touch-manipulation transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none",
               selectionMode
-                ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90 hover:brightness-110 shadow-sm"
-                : "border-border/60 bg-background/50 hover:bg-muted/80 text-foreground hover:text-foreground hover:border-border"
+                ? "bg-primary text-primary-foreground border-primary [@media(hover:hover)]:hover:bg-primary/90 shadow-sm"
+                : "border-border/60 bg-background/50 [@media(hover:hover)]:hover:bg-muted/80 text-foreground [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:border-border"
             )}
           >
             <ListChecks className={cn(
@@ -7731,16 +7775,16 @@ const StickyListBar = ({
             <Select value={filters.status || "all"} onValueChange={(val) => handleFilterChange("status", val)}>
               <SelectTrigger
                 className={cn(
-                  "h-9 w-auto gap-2 border-transparent shadow-none px-3 focus:ring-0 rounded-lg text-sm font-medium transition-colors",
+                  "h-9 w-auto gap-2 border shadow-none px-3 focus:ring-0 rounded-lg text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none [&>svg:last-child]:transition-transform [&>svg:last-child]:duration-200 [&>svg:last-child]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[state=open]:[&>svg:last-child]:rotate-180",
                   filters.status
-                    ? "bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                    : "bg-transparent hover:bg-muted/40 text-muted-foreground hover:text-foreground"
+                    ? "border-[#0D9488]/25 bg-[#0D9488]/10 [@media(hover:hover)]:hover:bg-[#0D9488]/15 text-[#0D9488]"
+                    : "border-transparent bg-transparent [@media(hover:hover)]:hover:bg-muted/50 text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
                 )}
               >
-                <CheckCircle2 className="w-3.5 h-3.5 opacity-70" />
+                <CheckCircle2 className="w-3.5 h-3.5 opacity-80" />
                 <span>{filters.status ? STATUS_LABELS[filters.status] || filters.status : "Status"}</span>
               </SelectTrigger>
-              <SelectContent className="rounded-xl shadow-lg border-border/40">
+              <SelectContent className="origin-[var(--radix-select-content-transform-origin)] rounded-xl shadow-xl border-border/50 bg-popover/95 backdrop-blur-xl duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]">
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="completed">Completed</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
@@ -7751,20 +7795,49 @@ const StickyListBar = ({
 
             <Popover open={rangeOpen} onOpenChange={setRangeOpen}>
               <PopoverTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-9 px-3 text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-lg text-sm font-medium">
-                  <Calendar className="w-3.5 h-3.5 mr-2" />
-                  {dateRange?.from ? (
-                    dateRange.to ? `${format(dateRange.from, "LLL dd, y")} - ${format(dateRange.to, "LLL dd, y")}` : format(dateRange.from, "LLL dd, y")
-                  ) : <span>Pick a date range</span>}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-9 px-3 rounded-lg border text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none",
+                    dateRange?.from
+                      ? "border-[#0D9488]/25 bg-[#0D9488]/10 [@media(hover:hover)]:hover:bg-[#0D9488]/15 text-[#0D9488]"
+                      : "border-transparent text-muted-foreground [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:bg-muted/50"
+                  )}
+                >
+                  <Calendar className="w-3.5 h-3.5 mr-2 opacity-80" />
+                  <span className="tabular-nums">
+                    {dateRange?.from
+                      ? dateRange.to
+                        ? `${format(dateRange.from, "LLL dd, y")} - ${format(dateRange.to, "LLL dd, y")}`
+                        : format(dateRange.from, "LLL dd, y")
+                      : "Pick a date range"}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "w-3.5 h-3.5 ml-1.5 opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                      rangeOpen && "rotate-180"
+                    )}
+                  />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent align="start" className="w-auto p-3.5 rounded-2xl shadow-2xl border border-border/60 z-50">
+              <PopoverContent
+                align="start"
+                sideOffset={8}
+                className="w-auto origin-[var(--radix-popover-content-transform-origin)] p-3.5 rounded-2xl shadow-2xl border border-border/50 bg-popover/95 backdrop-blur-xl z-50 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
+              >
                 <div className="mb-3 flex flex-wrap gap-1.5 pb-3 border-b border-border/40">
                   {presets.map((preset) => (
                     <button
                       key={preset.key}
+                      type="button"
                       onClick={() => applyPreset(preset.from, preset.to)}
-                      className={cn("inline-flex h-7 items-center rounded-full px-3 text-xs font-medium", isPresetActive(preset.from, preset.to) ? "bg-emerald-500 text-white" : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground")}
+                      className={cn(
+                        "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none",
+                        isPresetActive(preset.from, preset.to)
+                          ? "bg-[#0D9488] text-white shadow-sm"
+                          : "bg-muted/60 text-muted-foreground [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground"
+                      )}
                     >
                       {preset.label}
                     </button>
@@ -7780,10 +7853,19 @@ const StickyListBar = ({
 
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-9 px-3 text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-lg ml-auto text-sm font-medium transition-all active:scale-[0.97]">
-                  <SlidersHorizontal className="w-3.5 h-3.5 mr-2" /> More Filters
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn(
+                    "h-9 px-3 rounded-lg border ml-auto text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none",
+                    extendedFilterCount > 0
+                      ? "border-[#0D9488]/25 bg-[#0D9488]/10 [@media(hover:hover)]:hover:bg-[#0D9488]/15 text-[#0D9488]"
+                      : "border-transparent text-muted-foreground [@media(hover:hover)]:hover:text-foreground [@media(hover:hover)]:hover:bg-muted/50"
+                  )}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5 mr-2 opacity-80" /> More Filters
                   {extendedFilterCount > 0 && (
-                    <span className="ml-2 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-bold text-white tabular-nums">
+                    <span className="ml-2 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0D9488] px-1 text-[10px] font-bold text-white tabular-nums">
                       {extendedFilterCount}
                     </span>
                   )}
@@ -7793,7 +7875,7 @@ const StickyListBar = ({
                 align="end"
                 side="bottom"
                 sideOffset={8}
-                className="w-96 p-4 rounded-2xl shadow-2xl border-border/60 bg-popover/95 backdrop-blur-md max-h-[450px] overflow-y-auto overscroll-contain z-50 [scrollbar-width:thin]"
+                className="w-96 origin-[var(--radix-popover-content-transform-origin)] p-4 rounded-2xl shadow-2xl border-border/50 bg-popover/95 backdrop-blur-xl max-h-[450px] overflow-y-auto overscroll-contain z-50 [scrollbar-width:thin] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
               >
                 <DonationMoreFiltersContent
                   filters={filters}
@@ -8117,14 +8199,14 @@ const StickyListBar = ({
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="rounded-full border border-primary/25 bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">{selectedIds.size} selected</span>
-                <Button variant="ghost" onClick={() => { setSelectedIds(new Set()); setSelectionMode(false); }} className="h-11 w-11 rounded-xl p-0"><X className="h-5 w-5" /></Button>
+                <Button variant="ghost" onClick={() => { setSelectedIds(new Set()); setSelectionMode(false); }} className="h-11 w-11 rounded-xl p-0 touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><X className="h-5 w-5" /></Button>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Button onClick={() => {
                   const selectedList = selectablePool.filter((d: any) => selectedIds.has(d._id));
-                  handleOpenExportStudio(selectedList.length > 0 ? selectedList : exportPool, "executive-ledger");
-                }} className="h-12 flex-col gap-0.5 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 text-[11px]"><Download className="h-4 w-4 text-[#0D9488]" /> Export Proofs</Button>
-                <Button variant="outline" className="h-12 flex-col gap-0.5 rounded-xl text-[11px]"><Trash2 className="h-4 w-4 text-destructive" /> Delete</Button>
+                  handleOpenExportStudio(selectedList.length > 0 ? selectedList : exportPool, "executive-ledger", selectedList.length > 0);
+                }} className="h-12 flex-col gap-0.5 rounded-xl bg-primary/10 text-primary [@media(hover:hover)]:hover:bg-primary/20 text-[11px] touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"><Download className="h-4 w-4 text-[#0D9488]" /> Export Proofs</Button>
+                <Button variant="outline" className="h-12 flex-col gap-0.5 rounded-xl text-[11px] touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none"><Trash2 className="h-4 w-4 text-destructive" /> Delete</Button>
               </div>
             </>
           ) : (
@@ -8133,11 +8215,11 @@ const StickyListBar = ({
               <div className="h-4 w-px bg-border/60 relative z-10" />
               <Button size="sm" variant="ghost" onClick={() => {
                 const selectedList = selectablePool.filter((d: any) => selectedIds.has(d._id));
-                handleOpenExportStudio(selectedList.length > 0 ? selectedList : exportPool, "executive-ledger");
-              }} onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium"><Download className="w-3.5 h-3.5 mr-1.5 text-[#0D9488]" /> Export Proofs</Button>
-              <Button size="sm" variant="ghost" onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 text-xs text-destructive hover:bg-transparent hover:text-destructive rounded-full font-medium"><Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete</Button>
+                handleOpenExportStudio(selectedList.length > 0 ? selectedList : exportPool, "executive-ledger", selectedList.length > 0);
+              }} onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><Download className="w-3.5 h-3.5 mr-1.5 text-[#0D9488]" /> Export Proofs</Button>
+              <Button size="sm" variant="ghost" onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 text-xs text-destructive hover:bg-transparent hover:text-destructive rounded-full font-medium transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete</Button>
               <div className="h-4 w-px bg-border/60 relative z-10" />
-              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())} onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 w-8 p-0 rounded-full"><X className="w-4 h-4" /></Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())} onMouseEnter={(e) => handleDockItemHover(e, bulkDockRef, bulkPillRef)} className="relative z-10 h-8 w-8 p-0 rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.95] motion-reduce:transition-none"><X className="w-4 h-4" /></Button>
             </>
           )}
         </div>
@@ -8149,11 +8231,11 @@ const StickyListBar = ({
           <div ref={contextPillRef} className="absolute bg-muted/80 backdrop-blur-md rounded-full pointer-events-none opacity-0 z-0 shadow-sm border border-border/40" />
           <span onMouseEnter={() => handleDockMouseLeave(contextPillRef)} className="relative z-10 text-xs font-semibold px-2.5 py-1 rounded-full bg-primary/15 text-primary border border-primary/25 max-w-[160px] truncate">{getReferenceLabel(displayContextDonation)}</span>
           <div className="h-4 w-px bg-border/60 relative z-10" />
-          <Button size="sm" variant="ghost" onClick={() => navigate(`/dashboard/donations/${displayContextDonation._id}`)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium"><Eye className="w-3.5 h-3.5 mr-1.5 text-blue-500" /> View</Button>
-          <Button size="sm" variant="ghost" onClick={() => navigate(`/dashboard/donations/edit/${displayContextDonation._id}`)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium"><Edit2 className="w-3.5 h-3.5 mr-1.5 text-amber-500" /> Edit</Button>
-          <Button size="sm" variant="ghost" onClick={() => handleDelete(displayContextDonation._id)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs text-destructive hover:bg-transparent hover:text-destructive rounded-full font-medium"><Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete</Button>
+          <Button size="sm" variant="ghost" onClick={() => navigate(`/dashboard/donations/${displayContextDonation._id}`)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><Eye className="w-3.5 h-3.5 mr-1.5 text-blue-500" /> View</Button>
+          <Button size="sm" variant="ghost" onClick={() => navigate(`/dashboard/donations/edit/${displayContextDonation._id}`)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs hover:bg-transparent rounded-full font-medium transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><Edit2 className="w-3.5 h-3.5 mr-1.5 text-amber-500" /> Edit</Button>
+          <Button size="sm" variant="ghost" onClick={() => handleDelete(displayContextDonation._id)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 text-xs text-destructive hover:bg-transparent hover:text-destructive rounded-full font-medium transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"><Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete</Button>
           <div className="h-4 w-px bg-border/60 relative z-10" />
-          <Button size="sm" variant="ghost" onClick={() => setContextMenuDonation(null)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 w-8 p-0 rounded-full"><X className="w-4 h-4" /></Button>
+          <Button size="sm" variant="ghost" onClick={() => setContextMenuDonation(null)} onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)} className="relative z-10 h-8 w-8 p-0 rounded-full transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.95] motion-reduce:transition-none"><X className="w-4 h-4" /></Button>
         </div>
       )}
 
@@ -8179,13 +8261,13 @@ const StickyListBar = ({
           </SheetHeader>
           <div className="flex flex-col gap-1 border-t border-border/40 px-3 py-3">
             {displayContextDonation && (actionsByDonation.get(displayContextDonation._id) || buildActions(displayContextDonation)).map((a) => (
-              <button key={a.key} onClick={() => { a.run(); setContextMenuDonation(null); }} className={cn("flex min-h-[52px] items-center gap-3.5 rounded-xl px-3 text-left text-sm font-medium", a.tone === "destructive" ? "text-destructive active:bg-destructive/10" : "text-foreground active:bg-muted")}>
+              <button key={a.key} onClick={() => { a.run(); setContextMenuDonation(null); }} className={cn("flex min-h-[52px] items-center gap-3.5 rounded-xl px-3 text-left text-sm font-medium touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:transition-none", a.tone === "destructive" ? "text-destructive active:bg-destructive/10" : "text-foreground active:bg-muted")}>
                 <span className={cn("flex h-9 w-9 items-center justify-center rounded-xl bg-muted/40", a.tone === "destructive" && "bg-destructive/10 text-destructive")}><a.icon className="h-4 w-4" /></span>
                 {a.label}
               </button>
             ))}
           </div>
-          <div className="border-t border-border/40 p-3"><Button variant="outline" onClick={() => setContextMenuDonation(null)} className="h-12 w-full rounded-xl">Cancel</Button></div>
+          <div className="border-t border-border/40 p-3"><Button variant="outline" onClick={() => setContextMenuDonation(null)} className="h-12 w-full rounded-xl touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.98] motion-reduce:transition-none">Cancel</Button></div>
         </SheetContent>
       </Sheet>
 
@@ -8257,14 +8339,14 @@ const StickyListBar = ({
                   data-lenis-prevent
                   className="w-auto max-w-[calc(100vw-1.5rem)] p-3 rounded-2xl shadow-2xl border border-border/60 z-[60]"
                 >
-                  <div className="mb-3 flex flex-wrap gap-1.5 pb-3 border-b border-border/40">
+                  <div className="mb-3 flex max-w-[280px] flex-wrap gap-1.5 pb-3 border-b border-border/40">
                     {presets.map((preset) => (
                       <button
                         key={preset.key}
                         type="button"
                         onClick={() => { applyPreset(preset.from, preset.to); setMobileRangeOpen(false); }}
                         className={cn(
-                          "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium touch-manipulation",
+                          "inline-flex h-7 items-center rounded-full px-2.5 text-[11px] font-medium touch-manipulation transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none",
                           isPresetActive(preset.from, preset.to)
                             ? "bg-emerald-500 text-white"
                             : "bg-muted/60 text-muted-foreground active:bg-muted"
@@ -8348,19 +8430,20 @@ const StickyListBar = ({
                     {(['1M', '3M', '6M', '1Y', 'Total'] as const).map((range) => (
                       <button
                         key={range}
+                        type="button"
                         onClick={(e) => { e.stopPropagation(); setTimeRange(range); }}
                         className={cn(
-                          "px-3 sm:px-4 py-1.5 text-xs font-bold rounded-lg transition-all duration-300 shrink-0",
+                          "px-3 sm:px-4 py-1.5 text-xs font-bold rounded-lg shrink-0 touch-manipulation transition-[background-color,color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none",
                           timeRange === range
                             ? "bg-background text-foreground shadow-sm ring-1 ring-border/50"
-                            : "text-muted-foreground hover:text-foreground"
+                            : "text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
                         )}
                       >
                         {range}
                       </button>
                     ))}
                   </div>
-                  <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); toggleChartExpansion(); }} className="absolute top-4 right-4 sm:relative sm:top-0 sm:right-0 shrink-0 rounded-full hover:bg-muted text-muted-foreground bg-background/50 border border-border/30">
+                  <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); toggleChartExpansion(); }} className="absolute top-4 right-4 sm:relative sm:top-0 sm:right-0 shrink-0 rounded-full [@media(hover:hover)]:hover:bg-muted text-muted-foreground bg-background/50 border border-border/30 touch-manipulation transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.95] motion-reduce:transition-none">
                     <X className="w-5 h-5" />
                   </Button>
                 </div>
@@ -8426,6 +8509,9 @@ const StickyListBar = ({
         onOpenChange={setExportStudioOpen}
         donations={selectedExportDonations.length > 0 ? selectedExportDonations : (exportPool.length > 0 ? exportPool : donations)}
         initialDocumentType={exportStudioMode}
+        scope="ledger"
+        activeFilters={queryFilters}
+        hasExplicitSelection={exportHasExplicitSelection}
         contextTitle={
           exportStudioMode === "single-receipt"
             ? "Single Donation Tax Proof"

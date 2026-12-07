@@ -350,6 +350,7 @@ interface DocumentPreviewSheetProps {
   payload: ExportProofPayload;
   theme: DocumentTheme;
   isCompiling?: boolean;
+  showFooter?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -516,7 +517,7 @@ const FooterBand: React.FC<{ theme: DocumentTheme }> = ({ theme }) => {
   if (top.id !== theme) setLayers([top, { id: theme, n: top.n + 1 }]);
 
   return (
-    <div aria-hidden className="relative isolate mt-auto h-[13.2em] shrink-0 overflow-hidden bg-inherit">
+    <div aria-hidden className="relative isolate mt-auto h-[13.2em] shrink-0 overflow-hidden bg-inherit print:hidden">
       <div
         className="absolute inset-0 transition-colors duration-300"
         style={{ backgroundColor: BAND_BASE[theme] }}
@@ -562,6 +563,7 @@ export const DocumentPreviewSheet: React.FC<DocumentPreviewSheetProps> = ({
   payload,
   theme,
   isCompiling = false,
+  showFooter = true,
 }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
   const beamRef = useRef<HTMLDivElement>(null);
@@ -823,7 +825,7 @@ export const DocumentPreviewSheet: React.FC<DocumentPreviewSheetProps> = ({
         </div>
 
         {/* <FooterBand tint={t.tint} /> */}
-        <FooterBand theme={theme} />
+        {showFooter && <FooterBand theme={theme} />}
       </div>
     </div>
   );

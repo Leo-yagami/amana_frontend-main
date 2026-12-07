@@ -11,7 +11,7 @@
  *   - No "OFFICIAL SETTLEMENT & CLEARING ACCOUNT" uppercase banner
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   buildProofPdfDoc,
   THEME_CONFIGS,
@@ -255,6 +255,42 @@ describe('printProofPdf export', () => {
   it('compiles and executes printProofPdf without throwing', async () => {
     const mod = await import('../vectorPdfCompiler');
     await expect((mod as any).printProofPdf(MOCK_PAYLOAD, 'archival-sand')).resolves.not.toThrow();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Footer-free option & Print always omits footer
+// ---------------------------------------------------------------------------
+describe('includeFooter option and print behavior', () => {
+  const lastPageOps = (doc: ReturnType<typeof buildProofPdfDoc>) => {
+    const pages = (doc.internal as any).pages as string[][];
+    return (pages[doc.getNumberOfPages()] || []).length;
+  };
+
+  it('omits the decorative footer band when includeFooter is false', () => {
+    const singleItemPayload: ExportProofPayload = {
+      ...MOCK_PAYLOAD,
+      items: MOCK_PAYLOAD.items.slice(0, 1),
+    };
+    const withFooter = buildProofPdfDoc(singleItemPayload, 'archival-sand', { includeFooter: true });
+    const withoutFooter = buildProofPdfDoc(singleItemPayload, 'archival-sand', { includeFooter: false });
+
+    expect(withFooter.getNumberOfPages()).toBe(1);
+    expect(withoutFooter.getNumberOfPages()).toBe(1);
+    // drawFooterBand adds the base band rect + FOOTER_PIXELS.length bite rects
+    expect(lastPageOps(withFooter) - lastPageOps(withoutFooter)).toBeGreaterThanOrEqual(
+      1 + FOOTER_PIXELS.length
+    );
+  });
+
+  it('printProofPdf always omits the footer band and skips fetching grain texture', async () => {
+    const mod = await import('../vectorPdfCompiler');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false } as Response);
+
+    await mod.printProofPdf(MOCK_PAYLOAD, 'archival-sand');
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 });
 

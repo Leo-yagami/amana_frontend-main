@@ -21,6 +21,7 @@ import Signup from "./pages/Signup";
 import NotFound from "./pages/NotFound";
 import AuthCallback from "./pages/AuthCallback";
 import VerifyDonation from "./pages/VerifyDonation";
+import VerifyProofPage from "./pages/VerifyProofPage";
 import Payment from "./pages/Payment1";
 import DonationSuccess1 from "./pages/DonationSuccess";
 import DonationFailed from "./pages/DonationFailure";
@@ -111,6 +112,7 @@ const App = () => {
               <Route path="/auth/callback" element={<AuthCallback />} />
               {/* <Route path="/payment" element={<Payment />} /> */}
               <Route path="/verify-donation/:token" element={<VerifyDonation />} />
+              <Route path="/verify/receipt/:serial" element={<VerifyProofPage />} />
               <Route path="/donation-success1" element={<DonationSuccess1 />} />
               <Route path="/donation-failure" element={<DonationFailed />} />
               <Route path="/receipt/:txRef" element={<Receipt />} />
