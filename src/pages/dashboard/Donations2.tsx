@@ -6304,8 +6304,54 @@ const DonationSparkline = ({ data = [10, 25, 15, 40, 30, 60, 45, 80, 70, 95] }) 
 // Sticky frosted bar. Only `opacity` and `transform` ever animate: the glass
 // (blur, border, shadow) is a static layer that fades in, never a transitioned
 // property, and the bar's own box never changes size (no list reflow).
+// const BAR_EASE =
+//   "transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
+
+// const StickyListBar = ({
+//   isScrolled,
+//   variant,
+//   children,
+// }: {
+//   isScrolled: boolean;
+//   variant: "plain" | "selection";
+//   children: React.ReactNode;
+// }) => (
+//   <div className="sticky top-0 z-30 isolate [transform:translateZ(0)] mb-1">
+//     {variant === "selection" && (
+//       <span
+//         aria-hidden
+//         className={cn(
+//           "pointer-events-none absolute inset-0 rounded-2xl border border-border/40 bg-muted/30",
+//           BAR_EASE,
+//           isScrolled ? "opacity-0" : "opacity-100"
+//         )}
+//       />
+//     )}
+//     <span
+//       aria-hidden
+//       className={cn(
+//         "pointer-events-none absolute inset-x-0 top-0 rounded-2xl border border-white/20 dark:border-white/10 bg-background/60 backdrop-blur-xl shadow-lg",
+//         variant === "plain" ? "-bottom-2" : "bottom-0",
+//         BAR_EASE,
+//         isScrolled ? "opacity-100" : "opacity-0"
+//       )}
+//     />
+//     <div
+//       className={cn(
+//         "relative flex items-center justify-between",
+//         variant === "plain" ? "gap-2 px-2.5 py-1" : "gap-3 px-3.5 py-2",
+//         BAR_EASE,
+//         variant === "plain" && isScrolled && "translate-x-1 translate-y-1"
+//       )}
+//     >
+//       {children}
+//     </div>
+//   </div>
+// );
+// Sticky frosted bar. Only the glass layers' `opacity` animates. The text never moves
+// and the bar's box never changes size, so there is no reflow and no text re-raster.
 const BAR_EASE =
-  "transition-[opacity,transform] duration-[250ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
+  "transition-opacity duration-[250ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none";
 
 const StickyListBar = ({
   isScrolled,
@@ -6330,8 +6376,7 @@ const StickyListBar = ({
     <span
       aria-hidden
       className={cn(
-        "pointer-events-none absolute inset-x-0 top-0 rounded-2xl border border-white/20 dark:border-white/10 bg-background/60 backdrop-blur-xl shadow-lg",
-        variant === "plain" ? "-bottom-2" : "bottom-0",
+        "pointer-events-none absolute inset-0 rounded-2xl border border-white/20 dark:border-white/10 bg-background/60 backdrop-blur-xl shadow-lg",
         BAR_EASE,
         isScrolled ? "opacity-100" : "opacity-0"
       )}
@@ -6339,9 +6384,7 @@ const StickyListBar = ({
     <div
       className={cn(
         "relative flex items-center justify-between",
-        variant === "plain" ? "gap-2 px-2.5 py-1" : "gap-3 px-3.5 py-2",
-        BAR_EASE,
-        variant === "plain" && isScrolled && "translate-x-1 translate-y-1"
+        variant === "plain" ? "gap-2 px-3 py-1" : "gap-3 px-3.5 py-2"
       )}
     >
       {children}
