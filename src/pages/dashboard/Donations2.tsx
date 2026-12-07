@@ -6120,9 +6120,14 @@ const DonationRecord = React.memo(function DonationRecord({
             </div>
           </div>
 
-          <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+          {/* <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
             {rowActionMenu}
-          </div>
+          </div> */}
+          {hasHover && (
+            <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+              {rowActionMenu}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 mt-1 pt-3 border-t border-white/10 dark:border-white/5">
@@ -6435,6 +6440,7 @@ const Donations2 = () => {
   // Filters State
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [mobileRangeOpen, setMobileRangeOpen] = useState(false);
   const [filters, setFilters] = useState<DonationFilters>({
     page: 1, limit: 20, search: "",
   });
@@ -8114,6 +8120,85 @@ const Donations2 = () => {
                 </SelectContent>
               </Select>
             </div>
+          {/* Date Range */}
+            <div className="space-y-1.5 mb-4">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-primary" /> Date range
+                </label>
+                {dateRange?.from && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateRange(undefined);
+                      setFilters((prev) => ({ ...prev, startDate: undefined, endDate: undefined, page: 1 }));
+                    }}
+                    className="text-[11px] font-medium text-muted-foreground active:text-foreground touch-manipulation"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <Popover open={mobileRangeOpen} onOpenChange={setMobileRangeOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="h-10 w-full justify-start rounded-xl bg-muted/20 border-border/60 text-xs font-normal touch-manipulation"
+                  >
+                    <Calendar className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
+                    {dateRange?.from ? (
+                      dateRange.to
+                        ? `${format(dateRange.from, "LLL dd, y")} - ${format(dateRange.to, "LLL dd, y")}`
+                        : format(dateRange.from, "LLL dd, y")
+                    ) : (
+                      <span className="text-muted-foreground">Pick a date range</span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="center"
+                  collisionPadding={12}
+                  data-lenis-prevent
+                  className="w-auto max-w-[calc(100vw-1.5rem)] p-3 rounded-2xl shadow-2xl border border-border/60 z-[60]"
+                >
+                  <div className="mb-3 flex flex-wrap gap-1.5 pb-3 border-b border-border/40">
+                    {presets.map((preset) => (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => { applyPreset(preset.from, preset.to); setMobileRangeOpen(false); }}
+                        className={cn(
+                          "inline-flex h-8 items-center rounded-full px-3 text-xs font-medium touch-manipulation",
+                          isPresetActive(preset.from, preset.to)
+                            ? "bg-emerald-500 text-white"
+                            : "bg-muted/60 text-muted-foreground active:bg-muted"
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <CalendarPicker
+                    mode="range"
+                    selected={dateRange}
+                    onSelect={(range) => {
+                      setDateRange(range);
+                      setFilters((prev) => ({
+                        ...prev,
+                        startDate: range?.from ? format(range.from, "yyyy-MM-dd") : undefined,
+                        endDate: range?.to ? format(range.to, "yyyy-MM-dd") : undefined,
+                        page: 1,
+                      }));
+                      if (range?.from && range?.to) setMobileRangeOpen(false);
+                    }}
+                    numberOfMonths={1}
+                    className="rounded-xl border border-border/30 bg-card/40 p-2"
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+
+             {/* Extended Filters Content */}
 
             {/* Extended Filters Content */}
             <DonationMoreFiltersContent
