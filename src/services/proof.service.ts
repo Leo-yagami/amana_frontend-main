@@ -41,8 +41,9 @@ export class ProofApiError extends Error {
 
 // Same-origin `/api` (your Vercel / Pages proxy) unless VITE_API_URL says otherwise.
 // Cookies ride along because auth is the JWT cookie. Swap this for your axios instance if you prefer.
-const BASE: string =
-  (((import.meta as any).env?.VITE_API_URL as string | undefined)?.trim() || '/api').replace(/\/$/, '');
+const RAW_API_URL: string =
+  (((import.meta as any).env?.VITE_API_URL as string | undefined)?.trim() ?? '').replace(/\/$/, '');
+const BASE: string = RAW_API_URL.endsWith('/api') ? RAW_API_URL : `${RAW_API_URL}/api`;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
