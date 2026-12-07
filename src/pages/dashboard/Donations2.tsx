@@ -5550,7 +5550,7 @@ gsap.registerPlugin(Flip);
 import {
   Search, Plus, Filter, MoreHorizontal, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ArrowUpDown,
   Download, DollarSign, User, Clock, Trash2, Eye, Edit2, Calendar, CheckCircle2,
-  AlertCircle, ShieldCheck, X, SlidersHorizontal, RotateCcw, Heart, Tag, Baby, Accessibility, Home, Layers, Globe, Activity, RotateCcw as RotateCcwIcon, Zap, CheckCircle, ListChecks, CalendarDays, Loader2
+  AlertCircle, ShieldCheck, X, SlidersHorizontal, RotateCcw, Heart, Tag, Baby, Accessibility, Home, Layers, Globe, Activity, RotateCcw as RotateCcwIcon, Zap, Check, CheckCircle, ListChecks, CalendarDays, Loader2
 } from "lucide-react";
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
@@ -5643,6 +5643,8 @@ const chartDataSets: Record<ChartTimeRange, { name: string; amount: number; inKi
 const CLIENT_SET_LIMIT = 10000;
 
 const STATUS_LABELS: Record<string, string> = {
+  received: "Received",
+  pledged: "Pledged",
   completed: "Completed",
   pending: "Pending",
   failed: "Failed",
@@ -6532,6 +6534,7 @@ const StickyListBar = ({
   // Filters State
   const [dateRange, setDateRange] = useState<DateRange | undefined>(undefined);
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
   const [mobileRangeOpen, setMobileRangeOpen] = useState(false);
   const [filters, setFilters] = useState<DonationFilters>({
     page: 1, limit: 20, search: "",
@@ -7772,26 +7775,85 @@ const StickyListBar = ({
           <div className="hidden lg:flex flex-1 items-center gap-3">
             <div className="h-4 w-px bg-border mx-1" />
 
-            <Select value={filters.status || "all"} onValueChange={(val) => handleFilterChange("status", val)}>
-              <SelectTrigger
-                className={cn(
-                  "h-9 w-auto gap-2 border shadow-none px-3 focus:ring-0 rounded-lg text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none [&>svg:last-child]:transition-transform [&>svg:last-child]:duration-200 [&>svg:last-child]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[state=open]:[&>svg:last-child]:rotate-180",
-                  filters.status
-                    ? "border-[#0D9488]/25 bg-[#0D9488]/10 [@media(hover:hover)]:hover:bg-[#0D9488]/15 text-[#0D9488]"
-                    : "border-transparent bg-transparent [@media(hover:hover)]:hover:bg-muted/50 text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
-                )}
+            <Popover open={statusOpen} onOpenChange={setStatusOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-expanded={statusOpen}
+                  className={cn(
+                    "inline-flex h-9 w-auto items-center gap-2 border shadow-none px-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded-lg text-sm font-medium touch-manipulation transition-[background-color,border-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none",
+                    filters.status === "deleted"
+                      ? "border-rose-500/25 bg-rose-500/10 [@media(hover:hover)]:hover:bg-rose-500/15 text-rose-500 dark:text-rose-400"
+                      : filters.status === "pledged"
+                      ? "border-amber-500/25 bg-amber-500/10 [@media(hover:hover)]:hover:bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                      : filters.status
+                      ? "border-[#0D9488]/25 bg-[#0D9488]/10 [@media(hover:hover)]:hover:bg-[#0D9488]/15 text-[#0D9488]"
+                      : "border-transparent bg-transparent [@media(hover:hover)]:hover:bg-muted/50 text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
+                  )}
+                >
+                  {filters.status ? (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "size-2 shrink-0 rounded-full",
+                        filters.status === "received" && "bg-[#0D9488]",
+                        filters.status === "pledged" && "bg-amber-500",
+                        filters.status === "deleted" && "bg-rose-400"
+                      )}
+                    />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 opacity-80" />
+                  )}
+                  <span>{filters.status ? STATUS_LABELS[filters.status] || filters.status : "Status"}</span>
+                  <ChevronDown
+                    className={cn(
+                      "w-3.5 h-3.5 opacity-60 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                      statusOpen && "rotate-180"
+                    )}
+                  />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                align="start"
+                sideOffset={6}
+                className="w-44 origin-[var(--radix-popover-content-transform-origin)] p-1.5 rounded-xl shadow-xl border-border/50 bg-popover/95 backdrop-blur-xl data-[side=bottom]:slide-in-from-top-0 data-[side=top]:slide-in-from-bottom-0 duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:animate-none"
               >
-                <CheckCircle2 className="w-3.5 h-3.5 opacity-80" />
-                <span>{filters.status ? STATUS_LABELS[filters.status] || filters.status : "Status"}</span>
-              </SelectTrigger>
-              <SelectContent className="origin-[var(--radix-select-content-transform-origin)] rounded-xl shadow-xl border-border/50 bg-popover/95 backdrop-blur-xl duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]">
-                <SelectItem value="all">All Statuses</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="failed">Failed</SelectItem>
-                <SelectItem value="deleted">Deleted Only</SelectItem>
-              </SelectContent>
-            </Select>
+                <div role="listbox" aria-label="Filter by status" className="flex flex-col gap-0.5">
+                  {[
+                    { value: "all", label: "All Statuses", dot: "bg-muted-foreground/50" },
+                    { value: "received", label: "Received", dot: "bg-[#0D9488]" },
+                    { value: "pledged", label: "Pledged", dot: "bg-amber-500" },
+                    { value: "deleted", label: "Deleted Only", dot: "bg-rose-400" },
+                  ].map((opt) => {
+                    const active = (filters.status || "all") === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          handleFilterChange("status", opt.value);
+                          setStatusOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors duration-100",
+                          active
+                            ? "bg-muted/80 text-foreground"
+                            : "text-muted-foreground [@media(hover:hover)]:hover:bg-muted/60 [@media(hover:hover)]:hover:text-foreground"
+                        )}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className={cn("size-1.5 shrink-0 rounded-full", opt.dot)} />
+                          {opt.label}
+                        </span>
+                        {active && <Check className="size-3.5 text-[#0D9488]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
 
             <Popover open={rangeOpen} onOpenChange={setRangeOpen}>
               <PopoverTrigger asChild>
@@ -7843,11 +7905,36 @@ const StickyListBar = ({
                     </button>
                   ))}
                 </div>
-                <CalendarPicker mode="range" selected={dateRange} onSelect={(range) => {
-                  setDateRange(range);
-                  setFilters(prev => ({ ...prev, startDate: range?.from ? format(range.from, "yyyy-MM-dd") : undefined, endDate: range?.to ? format(range.to, "yyyy-MM-dd") : undefined, page: 1 }));
-                  if (range?.from && range?.to) setRangeOpen(false);
-                }} numberOfMonths={2} className="rounded-xl border border-border/30 bg-card/40 p-2" />
+                <CalendarPicker
+                  mode="range"
+                  fromYear={2020}
+                  toYear={new Date().getFullYear()}
+                  defaultMonth={dateRange?.from ?? subMonths(new Date(), 1)}
+                  selected={dateRange}
+                  onSelect={(range) => {
+                    setDateRange(range);
+                    setFilters(prev => ({ ...prev, startDate: range?.from ? format(range.from, "yyyy-MM-dd") : undefined, endDate: range?.to ? format(range.to, "yyyy-MM-dd") : undefined, page: 1 }));
+                    if (range?.from && range?.to) setRangeOpen(false);
+                  }}
+                  numberOfMonths={2}
+                  className="rounded-xl border border-border/30 bg-card/40 p-2"
+                />
+                {dateRange?.from && (
+                  <div className="mt-2.5 flex items-center justify-between border-t border-border/40 pt-2.5 text-xs">
+                    <span className="text-muted-foreground tabular-nums">
+                      {dateRange.to
+                        ? `${format(dateRange.from, "LLL dd, y")} – ${format(dateRange.to, "LLL dd, y")}`
+                        : `From ${format(dateRange.from, "LLL dd, y")}`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset(undefined, undefined)}
+                      className="rounded-md px-2 py-1 font-medium text-muted-foreground [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-foreground transition-colors"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
               </PopoverContent>
             </Popover>
 
@@ -8291,9 +8378,8 @@ const StickyListBar = ({
                 <SelectTrigger className="h-10 rounded-xl bg-muted/20 border-border/60 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
                 <SelectContent className="rounded-xl">
                   <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="failed">Failed</SelectItem>
+                  <SelectItem value="received">Received</SelectItem>
+                  <SelectItem value="pledged">Pledged</SelectItem>
                   <SelectItem value="deleted">Deleted Only</SelectItem>
                 </SelectContent>
               </Select>
@@ -8358,6 +8444,9 @@ const StickyListBar = ({
                   </div>
                   <CalendarPicker
                     mode="range"
+                    fromYear={2020}
+                    toYear={new Date().getFullYear()}
+                    defaultMonth={dateRange?.from ?? new Date()}
                     selected={dateRange}
                     onSelect={(range) => {
                       setDateRange(range);

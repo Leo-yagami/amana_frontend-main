@@ -350,6 +350,7 @@ interface DocumentPreviewSheetProps {
   payload: ExportProofPayload;
   theme: DocumentTheme;
   isCompiling?: boolean;
+  isSweeping?: boolean;
   showFooter?: boolean;
 }
 
@@ -563,6 +564,7 @@ export const DocumentPreviewSheet: React.FC<DocumentPreviewSheetProps> = ({
   payload,
   theme,
   isCompiling = false,
+  isSweeping = false,
   showFooter = true,
 }) => {
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -617,22 +619,26 @@ export const DocumentPreviewSheet: React.FC<DocumentPreviewSheetProps> = ({
     return () => ctx.revert();
   }, []);
 
-  // Compile sweep: one pass, transform only. 0.6s matches the Studio's pre-download wait.
+  // Certify sweep: plays once on proof issuance (transform + opacity only, smooth ease-in-out).
   useEffect(() => {
     const beam = beamRef.current;
-    if (!isCompiling || !beam) return;
+    if (!isSweeping || !beam) return;
     if (prefersReducedMotion()) {
-      gsap.set(beam, { yPercent: 0 });
+      gsap.set(beam, { yPercent: 0, opacity: 0 });
       return;
     }
     const tl = gsap
       .timeline()
-      .fromTo(beam, { yPercent: -100, opacity: 1 }, { yPercent: 0, duration: 0.5, ease: 'expo.inOut' })
-      .to(beam, { opacity: 0, duration: 0.1, ease: 'power2.out' });
+      .fromTo(
+        beam,
+        { yPercent: -100, opacity: 0.95 },
+        { yPercent: 0, duration: 1.05, ease: 'power2.inOut' }
+      )
+      .to(beam, { opacity: 0, duration: 0.25, ease: 'power3.out' });
     return () => {
       tl.kill();
     };
-  }, [isCompiling]);
+  }, [isSweeping]);
 
   const issueDate = new Date(payload.issueDate).toLocaleDateString('en-US', {
     year: 'numeric',
@@ -660,7 +666,7 @@ export const DocumentPreviewSheet: React.FC<DocumentPreviewSheetProps> = ({
         className="relative flex min-h-[141.4cqw] flex-col overflow-hidden rounded-[0.3em] text-[1.613cqw] leading-[1.4] shadow-[0_1px_2px_rgba(0,0,0,0.06),0_24px_48px_-16px_rgba(0,0,0,0.28)] ring-1 ring-black/5 transition-[background-color,color] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)]"
         style={{ backgroundColor: t.paper, color: t.ink }}
       >
-        {isCompiling && (
+        {isSweeping && (
           <div ref={beamRef} aria-hidden className="pointer-events-none absolute inset-0 z-30">
             <div
               className="absolute inset-x-0 bottom-0 h-[14%]"

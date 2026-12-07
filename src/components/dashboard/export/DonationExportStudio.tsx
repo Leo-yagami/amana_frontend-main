@@ -1921,11 +1921,11 @@ const DocumentTypeSegmented: React.FC<{
 const MobilePreview: React.FC<{
   payload: ExportProofPayload;
   theme: DocumentTheme;
-  isCompiling: boolean;
+  isSweeping: boolean;
   draft: boolean;
   showFooter: boolean;
   loading?: boolean;
-}> = ({ payload, theme, isCompiling, draft, showFooter, loading = false }) => {
+}> = ({ payload, theme, isSweeping, draft, showFooter, loading = false }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef<{ x: number; y: number } | null>(null);
@@ -2009,7 +2009,7 @@ const MobilePreview: React.FC<{
               style={{ width: PAGE_W, transform: `scale(${scale})` }}
             >
               <PaperFrame draft={draft} loading={loading}>
-                <DocumentPreviewSheet payload={payload} theme={theme} isCompiling={isCompiling} showFooter={showFooter} />
+                <DocumentPreviewSheet payload={payload} theme={theme} isSweeping={isSweeping} showFooter={showFooter} />
               </PaperFrame>
             </div>
           </div>
@@ -2059,6 +2059,8 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
   const [isCompiling, setIsCompiling] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isIssuing, setIsIssuing] = useState(false);
+  const [isCertifyingSweep, setIsCertifyingSweep] = useState(false);
+  const sweepTimerRef = useRef<number | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [includeFooter, setIncludeFooter] = useState(true);
@@ -2212,6 +2214,12 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
           ? await issueProof({ type: documentType, donorId, donationId: donationId as string })
           : await issueProof({ type: documentType, donorId, taxYear });
       setIssuedByScope((prev) => ({ ...prev, [key]: proof }));
+      if (sweepTimerRef.current) window.clearTimeout(sweepTimerRef.current);
+      setIsCertifyingSweep(true);
+      sweepTimerRef.current = window.setTimeout(() => {
+        setIsCertifyingSweep(false);
+        sweepTimerRef.current = null;
+      }, 1350);
       toast({
         title: created ? 'Proof issued' : 'Already issued',
         description: created
@@ -2236,8 +2244,6 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
     setDownloadSuccess(false);
 
     try {
-      // Allow visual compilation beam to glide across sheet
-      await new Promise((res) => setTimeout(res, 600));
       await downloadProofPdf(issued, theme, undefined, { includeFooter });
       setDownloadSuccess(true);
       toast({
@@ -2457,7 +2463,7 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
           className="flex-1 min-h-0 bg-muted/50 p-8 xl:p-10 overflow-y-auto flex items-start justify-center print:bg-transparent print:p-0 print:overflow-visible"
         >
           <PaperFrame draft={isDraft} loading={isFetchingDonations}>
-            <DocumentPreviewSheet payload={payload} theme={theme} isCompiling={isCompiling} showFooter={includeFooter} />
+            <DocumentPreviewSheet payload={payload} theme={theme} isSweeping={isCertifyingSweep} showFooter={includeFooter} />
           </PaperFrame>
         </div>
       </div>
@@ -2497,7 +2503,7 @@ export const DonationExportStudio: React.FC<DonationExportStudioProps> = ({
       <MobilePreview
         payload={payload}
         theme={theme}
-        isCompiling={isCompiling}
+        isSweeping={isCertifyingSweep}
         draft={isDraft}
         showFooter={includeFooter}
         loading={isFetchingDonations}
