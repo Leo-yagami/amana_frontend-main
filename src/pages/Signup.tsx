@@ -539,12 +539,14 @@ export default function Signup() {
               <label className="text-xs font-normal text-neutral-700 dark:text-neutral-300 block text-center">
                 Enter 6-Digit Code
               </label>
-              <div className="flex items-center justify-center">
+              <div className="flex items-center justify-center overflow-x-hidden">
                 <InputOTP
                   maxLength={6}
                   value={otp}
                   onChange={setOtp}
                   disabled={isLoading}
+                  containerClassName="overflow-hidden"
+                  className="text-base"
                 >
                   <InputOTPGroup className="gap-2">
                     <InputOTPSlot index={0} className="w-10 h-11 rounded-2xl border border-neutral-300 dark:border-neutral-700 text-base font-semibold" />
