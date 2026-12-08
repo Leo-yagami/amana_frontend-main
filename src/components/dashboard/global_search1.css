@@ -1,0 +1,897 @@
+/* ════════════════════════════════════════════════════════════════════════════
+   Global search palette. Imported by GlobalSearchBar.tsx.
+
+   Shares the shell's tokens (--sh2-ease-out, --sh2-ease-drawer, --sh2-press-ms,
+   --sh2-release-ms from dashboard-seamless.css), with fallbacks so it also renders alone.
+   Colours come from the Tailwind classes in the markup or from currentColor, so both themes work.
+
+   Motion rules (same as the rail and the header)
+   · only transform / opacity / colour animate, never `transition: all`
+   · desktop open/close is a fade so short (120ms in, 90ms out) that it only softens the edge. Only
+     the visuals animate: the field is focused and takes typing from the first frame. Below 768px it
+     is a drawer: it slides in, can be dragged away, and opens out of a pill pulled down from the top
+   · the lantern glides on the compositor. Arrow keys: under 90ms, and it snaps while a key is
+     held. Mouse: a touch longer. A new list never makes it travel: it lands in place
+   · press = scale(.97) and hover only under (hover: hover) and (pointer: fine), like the shell
+   · reduced motion = fewer + gentler, not zero
+   ════════════════════════════════════════════════════════════════════════════ */
+
+.gsp-root {
+  --gsp-ease-out: var(--sh2-ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  --gsp-ease-drawer: var(--sh2-ease-drawer, cubic-bezier(0.32, 0.72, 0, 1));
+  --gsp-press-ms: var(--sh2-press-ms, 90ms);
+  --gsp-release-ms: var(--sh2-release-ms, 160ms);
+  --gsp-row: 52px;
+  --gsp-radius: 12px;
+  /* dim strip left above the sheet on phones */
+  --gsp-sheet-gap: 12px;
+  /* the sheet runs this far below the screen edge, so rubber-banding it upward never shows a gap */
+  --gsp-sheet-bleed: 24px;
+
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+/* while the sheet is leaving, a late tap must not fall through to the page */
+.gsp-root[data-closing="true"] {
+  pointer-events: none;
+}
+
+.gsp-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+  touch-action: none;
+}
+
+.gsp-card {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* ── Desktop: a centred card ─────────────────────────────────────────────── */
+
+@media (min-width: 768px) {
+  .gsp-root {
+    align-items: flex-start;
+    padding: 11vh 24px 24px;
+  }
+  .gsp-root .gsp-card {
+    max-width: 640px;
+    min-height: min(380px, 72vh);
+    max-height: min(72vh, 620px);
+    border-radius: 20px;
+    box-shadow:
+      0 30px 80px -24px rgb(0 0 0 / 0.6),
+      0 0 0 1px color-mix(in srgb, currentColor 5%, transparent);
+  }
+  .gsp-grab {
+    display: none;
+  }
+
+  /* opacity plus 2% of scale, from the centre (it is a modal). Exit is quicker than enter */
+  .gsp-root .gsp-scrim {
+    animation: gsp-fade-in 120ms var(--gsp-ease-out) backwards;
+  }
+  .gsp-root .gsp-card {
+    animation: gsp-pop-in 130ms var(--gsp-ease-out) backwards;
+  }
+  .gsp-root[data-closing="true"] .gsp-scrim {
+    animation: gsp-fade-out 90ms var(--gsp-ease-out) both;
+  }
+  .gsp-root[data-closing="true"] .gsp-card {
+    animation: gsp-pop-out 90ms var(--gsp-ease-out) both;
+  }
+}
+
+/* ── Phones: a bottom sheet ──────────────────────────────────────────────── */
+
+@media (max-width: 767px) {
+  .gsp-root {
+    --gsp-row: 60px;
+    align-items: flex-end;
+  }
+  .gsp-root .gsp-card {
+    height: calc(100% - max(var(--gsp-sheet-gap), env(safe-area-inset-top)) + var(--gsp-sheet-bleed));
+    margin-bottom: calc(var(--gsp-sheet-bleed) * -1);
+    padding-bottom: calc(var(--gsp-sheet-bleed) + env(safe-area-inset-bottom));
+    border-width: 1px 0 0;
+    border-radius: 24px 24px 0 0;
+  }
+  /* keyboard up: its own bottom edge is the safe area, so the inset would only waste room */
+  .gsp-root[data-kb="true"] .gsp-card {
+    padding-bottom: var(--gsp-sheet-bleed);
+  }
+
+  .gsp-root .gsp-scrim {
+    animation: gsp-fade-in 200ms var(--gsp-ease-out) backwards;
+  }
+  .gsp-root .gsp-card {
+    animation: gsp-sheet-in 280ms var(--gsp-ease-drawer) backwards;
+  }
+  /* opened by the pull-down: the pill's box is the first frame (the card's clip-path grows out of it,
+     see SearchPalette) and the dim is already at full strength, so neither slides in */
+  .gsp-root[data-via="pull"] .gsp-scrim,
+  .gsp-root[data-via="pull"] .gsp-card {
+    animation: none;
+  }
+  .gsp-root[data-closing="true"] .gsp-scrim {
+    animation: gsp-fade-out 200ms var(--gsp-ease-out) both;
+  }
+  .gsp-root[data-closing="true"] .gsp-card {
+    animation: gsp-sheet-out 200ms var(--gsp-ease-drawer) both;
+  }
+}
+
+@keyframes gsp-fade-in {
+  from { opacity: 0; }
+}
+@keyframes gsp-fade-out {
+  to { opacity: 0; }
+}
+@keyframes gsp-sheet-in {
+  from { transform: translate3d(0, 100%, 0); }
+}
+@keyframes gsp-sheet-out {
+  to { transform: translate3d(0, 100%, 0); }
+}
+@keyframes gsp-pop-in {
+  from { opacity: 0; transform: scale(0.98); }
+}
+@keyframes gsp-pop-out {
+  to { opacity: 0; transform: scale(0.985); }
+}
+
+/* The grabber is the sheet's drag handle. 22px tall hit area, 36px pill */
+.gsp-grab {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: 22px;
+  cursor: grab;
+  touch-action: none;
+}
+.gsp-grab::before {
+  content: "";
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+
+/* ── Input row ────────────────────────────────────────────────────────────── */
+
+.gsp-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 60px;
+  padding: 0 16px;
+}
+@media (max-width: 767px) {
+  .gsp-head {
+    height: 54px;
+  }
+}
+.gsp-head__icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+/* 17px: iOS zooms the page into any field under 16px */
+.gsp-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  outline: none;
+}
+/* This field is the palette's only control and its caret already says "focus", so it carries no ring.
+   App-wide field styles (an `input:focus-visible` outline, @tailwindcss/forms' `[type=text]:focus`
+   ring) are more specific than one class, so they win over the `outline: none` above. This resets them,
+   with the specificity and !important needed, on this one field. The transparent outline still shows
+   in forced-colors mode. */
+.gsp-card .gsp-input,
+.gsp-card .gsp-input:focus,
+.gsp-card .gsp-input:focus-visible {
+  padding: 0;
+  border-width: 0;
+  background-color: transparent;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: 2px solid transparent !important;
+  outline-offset: 0 !important;
+}
+
+.gsp-iconbtn,
+.gsp-esc {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    transform var(--gsp-release-ms) var(--gsp-ease-out);
+}
+.gsp-iconbtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+}
+.gsp-esc {
+  padding: 0;
+  border-radius: 6px;
+}
+.gsp-iconbtn:active,
+.gsp-esc:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, 150ms, var(--gsp-press-ms);
+}
+.gsp-iconbtn:focus-visible,
+.gsp-esc:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .gsp-iconbtn:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+.gsp-cancel {
+  padding: 0 2px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* Search in flight: a short ember sweeps the input's bottom edge. Same ember as the header's
+   scroll line. It sits on the border, so nothing around it moves. */
+.gsp-ember {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  z-index: 2;
+  height: 2px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+.gsp-ember[data-on="true"] {
+  opacity: 1;
+}
+.gsp-ember::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, currentColor 45%, currentColor 55%, transparent);
+  animation: gsp-sweep 1000ms linear infinite;
+  animation-play-state: paused;
+}
+.gsp-ember[data-on="true"]::before {
+  animation-play-state: running;
+}
+@keyframes gsp-sweep {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(300%, 0, 0); }
+}
+
+/* ── Scope chips ──────────────────────────────────────────────────────────── */
+
+.gsp-chips {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 10px 12px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.gsp-chips::-webkit-scrollbar {
+  display: none;
+}
+.gsp-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 150ms ease,
+    background-color 150ms ease,
+    opacity 150ms ease,
+    transform var(--gsp-release-ms) var(--gsp-ease-out);
+}
+/* the ring is a layer of its own, so selecting a chip fades it (opacity) rather than animating a shadow */
+.gsp-chip::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px currentColor;
+  opacity: 0.14;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.gsp-chip[aria-checked="true"] {
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+}
+.gsp-chip[aria-checked="true"]::before {
+  opacity: 0.3;
+}
+.gsp-chip[data-empty="true"]:not([aria-checked="true"]) {
+  opacity: 0.5;
+}
+.gsp-chip:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, 150ms, 150ms, var(--gsp-press-ms);
+}
+.gsp-chip:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.gsp-chip__n {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+@media (hover: hover) and (pointer: fine) {
+  .gsp-chip:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  .gsp-chip[aria-checked="true"]:hover {
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
+}
+@media (max-width: 767px) {
+  .gsp-chips {
+    padding: 8px 12px 2px;
+  }
+  .gsp-chip {
+    height: 34px;
+    padding: 0 14px;
+    font-size: 13.5px;
+  }
+}
+
+/* ── Body: scroller, sections, the lantern ───────────────────────────────── */
+
+.gsp-body {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* rows measure against this box (offsetTop), so the lantern shares its coordinate space */
+.gsp-list {
+  position: relative;
+}
+
+.gsp-lantern {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 0;
+  height: var(--gsp-row);
+  opacity: 0;
+  pointer-events: none;
+  /* the layer is small and holds a blurred ember, so it is promoted up front (as in the rail) */
+  will-change: transform;
+  /* JS only writes translate3d(0, Ypx, 0); this carries it there. A new target retargets from
+     wherever the pebble is. --glide is set per move: arrows < 90ms, mouse a little longer */
+  transition:
+    opacity 140ms ease,
+    transform var(--glide, 80ms) var(--gsp-ease-drawer);
+}
+/* first placement, a new list, a held key, reduced motion: land without travelling */
+.gsp-lantern[data-glide="false"] {
+  transition: opacity 140ms ease;
+}
+.gsp-lantern[data-show="true"] {
+  opacity: 1;
+}
+.gsp-lantern__ember {
+  position: absolute;
+  inset: 6px 14px;
+  border-radius: var(--gsp-radius);
+  background: var(--gradient-hero, currentColor);
+  opacity: 0.16;
+  filter: blur(10px);
+}
+.gsp-lantern__pebble {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--gsp-radius);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, currentColor 9%, transparent),
+    color-mix(in srgb, currentColor 5%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, currentColor 6%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, currentColor 6%, transparent);
+}
+.gsp-lantern__bar {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 3px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 0 3px 3px 0;
+  background: currentColor;
+}
+
+/* group headers stay under the input while their rows scroll */
+.gsp-headline {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+.gsp-headline__count {
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.gsp-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: -4px -6px -4px auto;
+  padding: 4px 6px 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 150ms ease,
+    transform var(--gsp-release-ms) var(--gsp-ease-out);
+}
+.gsp-more:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, var(--gsp-press-ms);
+}
+@media (hover: hover) and (pointer: fine) {
+  .gsp-more:hover {
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
+  }
+}
+@media (max-width: 767px) {
+  .gsp-more {
+    padding: 8px 8px 8px 10px;
+    margin: -8px -8px -8px auto;
+  }
+}
+
+/* record rows that belong to an older keystroke */
+.gsp-group[data-stale="true"] .gsp-row {
+  opacity: 0.55;
+}
+
+/* ── Rows ─────────────────────────────────────────────────────────────────── */
+
+.gsp-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--gsp-row);
+  padding: 0 12px;
+  border-radius: var(--gsp-radius);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  /* keep the headers above clear when a row is scrolled into view */
+  scroll-margin-block: 34px 8px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color var(--gsp-release-ms) ease,
+    opacity 120ms ease;
+}
+.gsp-row[data-pressed="true"] {
+  background-color: color-mix(in srgb, currentColor 7%, transparent);
+  transition-duration: var(--gsp-press-ms), 120ms;
+}
+
+/* the tile is lit by the lantern: a tint of its own colour fades in under the glyph */
+.gsp-row__icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.gsp-row__icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.gsp-row[data-active="true"] .gsp-row__icon::after {
+  opacity: 0.12;
+}
+
+.gsp-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+}
+.gsp-row__title {
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gsp-row__meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gsp-row__meta > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+}
+.gsp-row__meta > span + span::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 7px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.55;
+  vertical-align: middle;
+}
+.gsp-row__trail {
+  flex: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.gsp-row__enter {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.gsp-row[data-active="true"] .gsp-row__enter {
+  opacity: 0.6;
+}
+@media (max-width: 767px) {
+  .gsp-row__icon {
+    width: 40px;
+    height: 40px;
+  }
+  .gsp-row__title {
+    font-size: 15.5px;
+  }
+  .gsp-row__meta {
+    font-size: 12.5px;
+  }
+  .gsp-row__enter {
+    display: none;
+  }
+}
+
+/* ── Hints, empty and error states, loading ──────────────────────────────── */
+
+.gsp-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+}
+.gsp-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 36px 16px 28px;
+  text-align: center;
+}
+.gsp-state__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+}
+.gsp-state__title {
+  font-size: 14px;
+  font-weight: 500;
+}
+.gsp-state__hint {
+  margin-top: 4px;
+  font-size: 12.5px;
+}
+.gsp-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 150ms ease,
+    transform var(--gsp-release-ms) var(--gsp-ease-out);
+}
+.gsp-state .gsp-action {
+  margin-top: 14px;
+}
+.gsp-action:active {
+  transform: scale(0.97);
+  transition-duration: 150ms, var(--gsp-press-ms);
+}
+.gsp-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .gsp-action:hover {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+.gsp-skel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--gsp-row);
+  padding: 0 12px;
+}
+
+/* ── Footer (desktop) ─────────────────────────────────────────────────────── */
+
+.gsp-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  font-size: 12px;
+}
+.gsp-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gsp-hint > .gsp-kbds {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.gsp-foot__status {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+/* the keycaps answer real key presses: it teaches which key does what */
+.gsp-kbd {
+  transition:
+    transform var(--gsp-release-ms) var(--gsp-ease-out),
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.gsp-foot[data-key="up"] .gsp-kbd[data-k="up"],
+.gsp-foot[data-key="down"] .gsp-kbd[data-k="down"],
+.gsp-foot[data-key="enter"] .gsp-kbd[data-k="enter"],
+.gsp-foot[data-key="tab"] .gsp-kbd[data-k="tab"] {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+  transform: translateY(1px) scale(0.94);
+  transition-duration: var(--gsp-press-ms), 60ms, 60ms;
+}
+
+/* ── Pull down to search (phones) ─────────────────────────────────────────── */
+/* Drawn by GlobalSearchBar while a pull is under the finger; JS writes transform and opacity straight
+   onto both elements as the finger moves. The pill's resting slot is exactly where the sheet's input
+   row will be (same safe-area maths as .gsp-card, same icon and text columns as .gsp-head), so on
+   release the sheet opens out of the pill. */
+.gsp-pull-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 99;
+  background: rgb(0 0 0 / 0.45);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.gsp-pull-pill {
+  position: fixed;
+  /* sheet top + 22px grabber + 1px border + 3px: centred on the sheet's 54px input row */
+  top: calc(max(12px, env(safe-area-inset-top)) + 26px);
+  right: 8px;
+  left: 8px;
+  z-index: 99;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 8px;
+  border-radius: 24px;
+  box-shadow:
+    0 14px 36px -10px rgb(0 0 0 / 0.55),
+    0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(0, -140px, 0) scale(0.94);
+}
+.gsp-pull-pill__icon {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.gsp-pull-pill__icon > svg {
+  position: absolute;
+  inset: 0;
+}
+/* armed (the pull has gone far enough to open on release): the glyph and a ring light up */
+.gsp-pull-pill__lit {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.gsp-pull-pill__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+  opacity: 0;
+  transition: opacity 120ms ease;
+  pointer-events: none;
+}
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__lit {
+  opacity: 1;
+}
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__ring {
+  opacity: 0.9;
+}
+.gsp-pull-pill__label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── Reduced motion: fewer and gentler, not zero ─────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .gsp-lantern,
+  .gsp-lantern[data-glide="false"] {
+    transition: opacity 120ms ease;
+  }
+  /* the sweep is information (a search is running), so it stays as a still, softly lit line */
+  .gsp-ember[data-on="true"] {
+    opacity: 0.5;
+  }
+  .gsp-ember::before {
+    width: 100%;
+    animation: none;
+    background: currentColor;
+  }
+  .gsp-iconbtn,
+  .gsp-esc,
+  .gsp-chip,
+  .gsp-more,
+  .gsp-action {
+    transition-property: color, background-color, opacity;
+  }
+  .gsp-iconbtn:active,
+  .gsp-esc:active,
+  .gsp-chip:active,
+  .gsp-more:active,
+  .gsp-action:active {
+    transform: none;
+  }
+  .gsp-kbd {
+    transition-property: background-color, color;
+  }
+  .gsp-foot[data-key] .gsp-kbd {
+    transform: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gsp-root .gsp-scrim,
+  .gsp-root .gsp-card {
+    animation: gsp-fade-in 110ms ease backwards;
+  }
+  .gsp-root[data-closing="true"] .gsp-scrim,
+  .gsp-root[data-closing="true"] .gsp-card {
+    animation: gsp-fade-out 90ms ease both;
+  }
+}

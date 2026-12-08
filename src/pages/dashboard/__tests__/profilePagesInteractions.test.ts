@@ -160,5 +160,16 @@ describe("DonorProfile1, DonationProfile1 & FamilyProfile1 (/emil-design-eng)", 
       expect(familyProfileCode).toContain("origin-[var(--radix-dropdown-menu-content-transform-origin)]");
       expect(familyProfileCode).toContain("env(safe-area-inset-bottom)");
     });
+
+    it("keeps mobile bottom dock layered below mobile navigation drawer (z-[44] < z-[45]/z-50)", () => {
+      const eventProfileCode = fs.readFileSync(
+        path.resolve(__dirname, "../EventProfile1.tsx"),
+        "utf-8"
+      );
+      for (const code of [donorProfileCode, familyProfileCode, eventProfileCode]) {
+        expect(code).toContain("lg:hidden fixed bottom-0 left-0 right-0 z-[44]");
+        expect(code).not.toContain("lg:hidden fixed bottom-0 left-0 right-0 z-50");
+      }
+    });
   });
 });

@@ -1572,7 +1572,7 @@ const FamilyProfile1 = () => {
       </div>
 
       {/* ── Mobile bottom dock ─────────────────────────────────────────────── */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-50 px-4 pt-3 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] bg-background/85 backdrop-blur-xl border-t border-border/15 flex items-center gap-3">
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-[44] px-4 pt-3 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.5rem))] bg-background/85 backdrop-blur-xl border-t border-border/15 flex items-center gap-3">
         <Button
           type="button"
           variant="plain"

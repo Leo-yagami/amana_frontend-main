@@ -66,12 +66,17 @@ describe("EventProfile1, EventFormModal & RecordEventSupportModal (/emil-design-
 
   describe("EventFormModal.tsx", () => {
     it("uses form-combobox-trigger (never outline green hover fill) on date pickers and Emil button polish without transition-all/transition-transform", () => {
+      const formActionsBarCode = fs.readFileSync(
+        path.resolve(__dirname, "../../../components/form/FormActionsBar.tsx"),
+        "utf-8"
+      );
       expect(eventFormCode).not.toContain("transition-all");
       expect(eventFormCode).not.toContain("transition-transform");
       expect(eventFormCode).not.toMatch(/<Button[^>]*variant="outline"/);
       expect(eventFormCode).toContain("form-combobox-trigger");
-      expect(eventFormCode).toContain("form-btn-cancel");
-      expect(eventFormCode).toContain("form-btn-primary");
+      expect(eventFormCode).toContain("<FormActionsBar");
+      expect(formActionsBarCode).toContain("form-btn-cancel");
+      expect(formActionsBarCode).toContain("form-btn-primary");
       expect(eventFormCode).toContain("form-btn-ghost");
       expect(eventFormCode).toContain("formatDraftTime(draftTimestamp)");
       expect(eventFormCode).toContain("origin-[var(--radix-select-content-transform-origin)]");
@@ -80,12 +85,17 @@ describe("EventProfile1, EventFormModal & RecordEventSupportModal (/emil-design-
 
   describe("RecordEventSupportModal.tsx", () => {
     it("uses Emil button polish, accessible interactive family rows, and uniform text-current submit icon", () => {
+      const formActionsBarCode = fs.readFileSync(
+        path.resolve(__dirname, "../../../components/form/FormActionsBar.tsx"),
+        "utf-8"
+      );
       expect(recordSupportCode).not.toContain("transition-all");
       expect(recordSupportCode).not.toContain("transition-transform");
       expect(recordSupportCode).not.toMatch(/<Button[^>]*variant="outline"/);
       expect(recordSupportCode).not.toContain("text-rose-300");
-      expect(recordSupportCode).toContain("form-btn-cancel");
-      expect(recordSupportCode).toContain("form-btn-primary");
+      expect(recordSupportCode).toContain("<FormActionsBar");
+      expect(formActionsBarCode).toContain("form-btn-cancel");
+      expect(formActionsBarCode).toContain("form-btn-primary");
       expect(recordSupportCode).toContain("form-btn-secondary");
       expect(recordSupportCode).toContain("form-btn-ghost");
       expect(recordSupportCode).toContain("form-btn-destructive-ghost");

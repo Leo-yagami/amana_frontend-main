@@ -6,12 +6,16 @@
    Colours come from the Tailwind classes in the markup or from currentColor, so both themes work.
 
    Motion rules (same as the rail and the header)
-   · only transform / opacity / colour animate, never `transition: all`
+   · only transform / opacity / colour animate, never `transition: all`. clip-path is the one other
+     property used, for the sheet growing out of (and folding back into) its pill
    · desktop open/close is a fade so short (120ms in, 90ms out) that it only softens the edge. Only
-     the visuals animate: the field is focused and takes typing from the first frame. Below 768px it
-     is a drawer: it slides in, can be dragged away, and opens out of a pill pulled down from the top
+     the visuals animate: the field is focused and takes typing from the first frame
+   · phones: the sheet is one object that lives in the search pill. It grows out of the pill that was
+     pulled down or tapped (300ms, drawer curve) and folds back into it (240ms). The grabber, the input
+     row, the chips and the top of the list all drag it; a flick sends it away, a short pull springs back
    · the lantern glides on the compositor. Arrow keys: under 90ms, and it snaps while a key is
-     held. Mouse: a touch longer. A new list never makes it travel: it lands in place
+     held. Mouse: a touch longer. A new list never makes it travel. On phones it only shows while
+     typing, because that is when Go opens the top match
    · press = scale(.97) and hover only under (hover: hover) and (pointer: fine), like the shell
    · reduced motion = fewer + gentler, not zero
    ════════════════════════════════════════════════════════════════════════════ */
@@ -93,7 +97,7 @@
   }
 }
 
-/* ── Phones: a bottom sheet ──────────────────────────────────────────────── */
+/* ── Phones: a bottom sheet that lives in the search pill ─────────────────── */
 
 @media (max-width: 767px) {
   .gsp-root {
@@ -104,6 +108,8 @@
     height: calc(100% - max(var(--gsp-sheet-gap), env(safe-area-inset-top)) + var(--gsp-sheet-bleed));
     margin-bottom: calc(var(--gsp-sheet-bleed) * -1);
     padding-bottom: calc(var(--gsp-sheet-bleed) + env(safe-area-inset-bottom));
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
     border-width: 1px 0 0;
     border-radius: 24px 24px 0 0;
   }
@@ -112,23 +118,95 @@
     padding-bottom: var(--gsp-sheet-bleed);
   }
 
+  /* default (keyboard, "/", or a pill that is off screen): the sheet slides up from the bottom edge */
   .gsp-root .gsp-scrim {
     animation: gsp-fade-in 200ms var(--gsp-ease-out) backwards;
   }
   .gsp-root .gsp-card {
     animation: gsp-sheet-in 280ms var(--gsp-ease-drawer) backwards;
   }
-  /* opened by the pull-down: the pill's box is the first frame (the card's clip-path grows out of it,
-     see SearchPalette) and the dim is already at full strength, so neither slides in */
-  .gsp-root[data-via="pull"] .gsp-scrim,
-  .gsp-root[data-via="pull"] .gsp-card {
-    animation: none;
-  }
   .gsp-root[data-closing="true"] .gsp-scrim {
     animation: gsp-fade-out 200ms var(--gsp-ease-out) both;
   }
   .gsp-root[data-closing="true"] .gsp-card {
     animation: gsp-sheet-out 200ms var(--gsp-ease-drawer) both;
+  }
+
+  /* Out of a pill (pulled down, or the header pill tapped): the card's clip-path grows out of the pill's
+     box and folds back into it (both run from script, see SearchPalette), so no slide runs here. A pull
+     has already dimmed the page to full strength, so its scrim does not fade in either.
+     Declared after the defaults above and at least as specific, so these win. */
+  .gsp-root[data-via="pull"] .gsp-scrim {
+    animation: none;
+  }
+  .gsp-root[data-via="pull"] .gsp-card,
+  .gsp-root[data-via="trigger"] .gsp-card {
+    animation: none;
+  }
+  .gsp-root[data-closing="true"][data-via="pull"] .gsp-scrim,
+  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-scrim {
+    animation: gsp-fade-out 200ms var(--gsp-ease-out) both;
+  }
+  /* the fold-back is scripted; but if the pill is gone from the screen the script asks for the slide */
+  .gsp-root[data-closing="true"][data-via="pull"] .gsp-card:not([data-exit="slide"]),
+  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-card:not([data-exit="slide"]) {
+    animation: none;
+  }
+  .gsp-root[data-closing="true"][data-via="pull"] .gsp-card[data-exit="slide"],
+  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-card[data-exit="slide"] {
+    animation: gsp-sheet-out 200ms var(--gsp-ease-drawer) both;
+  }
+
+  /* From the header pill only a small window of the sheet is open at first, and it would show a sliver of
+     whatever sits there. The content comes in once the window has some size (the pulled pill already
+     shows exactly what sits in its slot, so it needs no cover). */
+  .gsp-root[data-via="trigger"] :is(.gsp-grab, .gsp-head, .gsp-chips, .gsp-body) {
+    animation: gsp-fade-in 160ms var(--gsp-ease-out) 100ms backwards;
+  }
+
+  /* The first rows stagger in once, on open (30-80ms apart, never blocks a tap). The script clears
+     data-intro after it has played, so rows that arrive with a later list do not replay it. */
+  .gsp-root[data-intro="true"] .gsp-row {
+    animation: gsp-row-in 240ms var(--gsp-ease-out) calc(60ms + var(--i, 0) * 36ms) backwards;
+  }
+
+  /* Whole-sheet drag. Each zone says what the browser may do with a finger there; the vertical gesture is
+     decided in script, so the sheet can be dragged from the input row and the chips as well as the grabber. */
+  .gsp-grab,
+  .gsp-head {
+    touch-action: none;
+  }
+  .gsp-chips {
+    touch-action: pan-x;
+  }
+  .gsp-body {
+    touch-action: pan-y;
+  }
+
+  /* a pressed row gives a little under the thumb */
+  .gsp-row[data-pressed="true"] {
+    transform: scale(0.985);
+  }
+}
+
+/* Touch only (a narrow desktop window keeps its arrow-key selection). No keyboard on a phone, so no
+   arrow-key selection: the pebble and the lit tile only mean something while the field is focused and
+   there is a query (that is what Go opens). In browse they would mark the first row as chosen for no
+   reason. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .gsp-root .gsp-lantern[data-show="true"] {
+    opacity: 0;
+  }
+  .gsp-root[data-focus="true"]:not([data-mode="browse"]) .gsp-lantern[data-show="true"] {
+    opacity: 1;
+  }
+  .gsp-root:not([data-focus="true"]) .gsp-row[data-active="true"] .gsp-row__icon::after,
+  .gsp-root[data-mode="browse"] .gsp-row[data-active="true"] .gsp-row__icon::after {
+    opacity: 0;
+  }
+  .gsp-root:not([data-focus="true"]) .gsp-row[data-active="true"] .gsp-row__enter,
+  .gsp-root[data-mode="browse"] .gsp-row[data-active="true"] .gsp-row__enter {
+    opacity: 0;
   }
 }
 
@@ -150,8 +228,11 @@
 @keyframes gsp-pop-out {
   to { opacity: 0; transform: scale(0.985); }
 }
+@keyframes gsp-row-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+}
 
-/* The grabber is the sheet's drag handle. 22px tall hit area, 36px pill */
+/* The grabber is the sheet's most obvious drag handle. 22px tall hit area, 36px pill */
 .gsp-grab {
   position: relative;
   z-index: 2;
@@ -546,14 +627,16 @@
   scroll-margin-block: 34px 8px;
   -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color var(--gsp-release-ms) ease,
-    opacity 120ms ease;
+    opacity 120ms ease,
+    transform var(--gsp-release-ms) var(--gsp-ease-out);
 }
 .gsp-row[data-pressed="true"] {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
-  transition-duration: var(--gsp-press-ms), 120ms;
+  transition-duration: var(--gsp-press-ms), 120ms, var(--gsp-press-ms);
 }
 
 /* the tile is lit by the lantern: a tint of its own colour fades in under the glyph */
@@ -777,7 +860,9 @@
 /* Drawn by GlobalSearchBar while a pull is under the finger; JS writes transform and opacity straight
    onto both elements as the finger moves. The pill's resting slot is exactly where the sheet's input
    row will be (same safe-area maths as .gsp-card, same icon and text columns as .gsp-head), so on
-   release the sheet opens out of the pill. */
+   release the sheet opens out of the pill.
+   These elements live in their own portal, outside .gsp-root, so they read no --gsp-* variables: the
+   curves are written out. */
 .gsp-pull-scrim {
   position: fixed;
   inset: 0;
@@ -814,10 +899,28 @@
   flex: none;
   width: 20px;
   height: 20px;
+  /* where the pull arms, the lens gives a small pop */
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .gsp-pull-pill__icon > svg {
   position: absolute;
   inset: 0;
+}
+/* the pull's progress: a ring that fills around the lens (stroke-dashoffset is written as the finger
+   moves; pathLength is 1, so 1 = empty and 0 = full). It starts at twelve o'clock. */
+.gsp-pull-pill__icon > .gsp-pull-pill__progress {
+  inset: -6px;
+  width: 32px;
+  height: 32px;
+  transform: rotate(-90deg);
+}
+.gsp-pull-pill__progress circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  opacity: 0.85;
 }
 /* armed (the pull has gone far enough to open on release): the glyph and a ring light up */
 .gsp-pull-pill__lit {
@@ -839,13 +942,39 @@
 .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__ring {
   opacity: 0.9;
 }
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__icon {
+  transform: scale(1.14);
+}
+/* "Pull to search" becomes "Release to search" where the pull arms. The two sit in one grid cell and
+   crossfade; a touch of blur on the one leaving hides that they are two separate texts. */
 .gsp-pull-pill__label {
+  display: grid;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
   font-size: 17px;
   line-height: 1.2;
+}
+.gsp-pull-pill__hint {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition:
+    opacity 140ms ease,
+    filter 140ms ease;
+}
+.gsp-pull-pill__hint[data-for="release"] {
+  opacity: 0;
+  filter: blur(2px);
+}
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for="pull"] {
+  opacity: 0;
+  filter: blur(2px);
+}
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for="release"] {
+  opacity: 1;
+  filter: none;
 }
 
 /* ── Reduced motion: fewer and gentler, not zero ─────────────────────────── */
@@ -878,11 +1007,32 @@
   .gsp-action:active {
     transform: none;
   }
+  .gsp-row {
+    transition-property: background-color, opacity;
+  }
+  .gsp-row[data-pressed="true"] {
+    transform: none;
+  }
+  /* no stagger: the rows are simply there */
+  .gsp-root[data-intro="true"] .gsp-row {
+    animation: none;
+  }
   .gsp-kbd {
     transition-property: background-color, color;
   }
   .gsp-foot[data-key] .gsp-kbd {
     transform: none !important;
+  }
+  /* the pull still follows the finger (that is direct manipulation); only the pop and the blur go */
+  .gsp-pull-pill__icon {
+    transition: none;
+  }
+  .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__icon {
+    transform: none;
+  }
+  .gsp-pull-pill__hint,
+  .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for] {
+    filter: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
