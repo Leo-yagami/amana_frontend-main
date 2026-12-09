@@ -370,8 +370,8 @@ export default function Signup() {
         )}
 
         {infoMessage && (
-          <Alert className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs py-2 px-3 mb-2 rounded-xl">
-            <CheckCircle2 className="h-3.5 w-3.5 mr-1.5 inline" />
+          <Alert className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs py-2 px-3 mb-2 rounded-xl flex items-center justify-start gap-2">
+            <CheckCircle2 className="h-3.5 w-3.5 inline" />
             <AlertDescription className="inline">{infoMessage}</AlertDescription>
           </Alert>
         )}

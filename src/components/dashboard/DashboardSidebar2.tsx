@@ -492,7 +492,8 @@ const DashboardSidebar2 = ({ onClose }: DashboardSidebarProps = {}) => {
   };
 
   /* ── Render ───────────────────────────────────────────────────────────────── */
-  const brand = `${tx("brand.hope", "Hope")}${tx("brand.bridge", "Bridge")}`;
+  // const brand = `${tx("brand.hope", "Hope")}${tx("brand.bridge", "Bridge")}`;
+  const brand = `${tx("brand.amana", "Amana")}`;
   const logoutLabel = tx("dashboard.sidebar.logout", "Log out");
   const toggleLabel = collapsed
     ? tx("dashboard.sidebar.expand", "Expand sidebar")
