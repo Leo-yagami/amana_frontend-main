@@ -7,7 +7,10 @@ export const AuthRedirectRouteDashboard = ({ children }: { children: React.React
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
-  const redirectTo = searchParams.get('redirectTo') || '/dashboard';
+  const redirectTo =
+    searchParams.get('redirectTo') ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('redirectTo') : null) ||
+    '/dashboard';
 
   if (isLoading) return (
       <div className="min-h-svh flex items-center justify-center">

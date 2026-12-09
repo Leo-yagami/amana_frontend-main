@@ -71,7 +71,11 @@ type SignupViewState = 'createAccount' | 'verifyEmailOtp' | 'welcomeSuccess';
 export default function Signup() {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') || '/dashboard';
+  const redirectTo =
+    searchParams.get('redirectTo') ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('redirectTo') : null) ||
+    '/dashboard';
+  const isPaymentTarget = /^\/(?:payment|donate)(?:[/?#]|$)/.test(redirectTo);
   const { setAuthSession } = useAuth();
   const { unclaim } = useAnimationCoordinator();
   const navigate = useNavigate();
@@ -291,6 +295,7 @@ export default function Signup() {
       });
 
       if (response?.data?.token && response?.data?.user) {
+        (window as any).__isTransitioning = true;
         setAuthSession(response.data.user, response.data.token);
       }
 
@@ -612,7 +617,7 @@ export default function Signup() {
               onClick={async () => {
                 setIsLoading(true);
                 try {
-                  const isPaymentTarget = /^\/(?:payment|donate)(?:[/?#]|$)/.test(redirectTo);
+                  localStorage.removeItem('redirectTo');
                   if (isPaymentTarget) {
                     if (shouldPlayNoveltyOnLogin('payment')) {
                       markPaymentTransitionSeen();
@@ -634,6 +639,7 @@ export default function Signup() {
                   }
                 } catch (err) {
                   console.error("[Signup] navigation transition error:", err);
+                  (window as any).__isTransitioning = false;
                   navigate(redirectTo || "/dashboard", { replace: true });
                 } finally {
                   setIsLoading(false);
@@ -641,7 +647,13 @@ export default function Signup() {
               }}
               className="w-full h-11 rounded-full bg-black hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 text-white font-medium text-sm active:scale-[0.98] transition-all shadow-sm flex items-center justify-center mt-2 disabled:opacity-50"
             >
-              {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Continue to Dashboard"}
+              {isLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : isPaymentTarget ? (
+                "Continue to Payment"
+              ) : (
+                "Continue to Dashboard"
+              )}
             </button>
           </div>
         )}
