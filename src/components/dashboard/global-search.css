@@ -5,19 +5,20 @@
    --sh2-release-ms from dashboard-seamless.css), with fallbacks so it also renders alone.
    Colours come from the Tailwind classes in the markup or from currentColor, so both themes work.
 
-   Motion rules (same as the rail and the header)
-   · only transform / opacity / colour animate, never `transition: all`. clip-path is the one other
-     property used, for the sheet growing out of (and folding back into) its pill
-   · desktop open/close is a fade so short (120ms in, 90ms out) that it only softens the edge. Only
-     the visuals animate: the field is focused and takes typing from the first frame
-   · phones: the sheet is one object that lives in the search pill. It grows out of the pill that was
-     pulled down or tapped (300ms, drawer curve) and folds back into it (240ms). The grabber, the input
-     row, the chips and the top of the list all drag it; a flick sends it away, a short pull springs back
+   Who moves what
+   · desktop: CSS. Open/close is a fade so short (120ms in, 90ms out) that it only softens the edge, and
+     only the visuals animate: the field is focused and takes typing from the first frame
+   · phones: GSAP (core, numeric properties only) drives the sheet: it grows out of the pill that was
+     pulled down or tapped, folds back into it, answers the finger with springs, and slides the results
+     in the direction a scope changed. [data-motion="gsap"] switches the CSS animations below off, so
+     the two never fight over `transform`, `opacity` or `clip-path`. Nothing GSAP animates carries a CSS
+     transition: the rows' own box is moved by the entrance and only their inner layer scales on press
+   · reduced motion: [data-motion="css"], so the plain fades at the bottom of this file. The pull's
+     drop, the morph, the springs and the stagger are all skipped
    · the lantern glides on the compositor. Arrow keys: under 90ms, and it snaps while a key is
-     held. Mouse: a touch longer. A new list never makes it travel. On phones it only shows while
+     held. Mouse: a touch longer. A new list never makes it travel. On touch it only shows while
      typing, because that is when Go opens the top match
    · press = scale(.97) and hover only under (hover: hover) and (pointer: fine), like the shell
-   · reduced motion = fewer + gentler, not zero
    ════════════════════════════════════════════════════════════════════════════ */
 
 .gsp-root {
@@ -118,7 +119,7 @@
     padding-bottom: var(--gsp-sheet-bleed);
   }
 
-  /* default (keyboard, "/", or a pill that is off screen): the sheet slides up from the bottom edge */
+  /* CSS motion: only runs when the script is not driving the sheet (reduced motion) */
   .gsp-root .gsp-scrim {
     animation: gsp-fade-in 200ms var(--gsp-ease-out) backwards;
   }
@@ -132,46 +133,16 @@
     animation: gsp-sheet-out 200ms var(--gsp-ease-drawer) both;
   }
 
-  /* Out of a pill (pulled down, or the header pill tapped): the card's clip-path grows out of the pill's
-     box and folds back into it (both run from script, see SearchPalette), so no slide runs here. A pull
-     has already dimmed the page to full strength, so its scrim does not fade in either.
-     Declared after the defaults above and at least as specific, so these win. */
-  .gsp-root[data-via="pull"] .gsp-scrim {
-    animation: none;
-  }
-  .gsp-root[data-via="pull"] .gsp-card,
-  .gsp-root[data-via="trigger"] .gsp-card {
-    animation: none;
-  }
-  .gsp-root[data-closing="true"][data-via="pull"] .gsp-scrim,
-  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-scrim {
-    animation: gsp-fade-out 200ms var(--gsp-ease-out) both;
-  }
-  /* the fold-back is scripted; but if the pill is gone from the screen the script asks for the slide */
-  .gsp-root[data-closing="true"][data-via="pull"] .gsp-card:not([data-exit="slide"]),
-  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-card:not([data-exit="slide"]) {
-    animation: none;
-  }
-  .gsp-root[data-closing="true"][data-via="pull"] .gsp-card[data-exit="slide"],
-  .gsp-root[data-closing="true"][data-via="trigger"] .gsp-card[data-exit="slide"] {
-    animation: gsp-sheet-out 200ms var(--gsp-ease-drawer) both;
+  /* GSAP drives the sheet: the morph, the fold, the slide and the drag are all its own. A CSS animation on
+     the same properties would fight it (and win), so it is off. */
+  .gsp-root[data-motion="gsap"] .gsp-scrim,
+  .gsp-root[data-motion="gsap"] .gsp-card {
+    animation: none !important;
   }
 
-  /* From the header pill only a small window of the sheet is open at first, and it would show a sliver of
-     whatever sits there. The content comes in once the window has some size (the pulled pill already
-     shows exactly what sits in its slot, so it needs no cover). */
-  .gsp-root[data-via="trigger"] :is(.gsp-grab, .gsp-head, .gsp-chips, .gsp-body) {
-    animation: gsp-fade-in 160ms var(--gsp-ease-out) 100ms backwards;
-  }
-
-  /* The first rows stagger in once, on open (30-80ms apart, never blocks a tap). The script clears
-     data-intro after it has played, so rows that arrive with a later list do not replay it. */
-  .gsp-root[data-intro="true"] .gsp-row {
-    animation: gsp-row-in 240ms var(--gsp-ease-out) calc(60ms + var(--i, 0) * 36ms) backwards;
-  }
-
-  /* Whole-sheet drag. Each zone says what the browser may do with a finger there; the vertical gesture is
-     decided in script, so the sheet can be dragged from the input row and the chips as well as the grabber. */
+  /* Whole-sheet drag. Each zone says what the browser may do with a finger there; the gesture itself is
+     decided in script, so the sheet can be dragged from the input row and the chips as well as the
+     grabber, and the results can be swiped sideways to change the scope. */
   .gsp-grab,
   .gsp-head {
     touch-action: none;
@@ -182,17 +153,12 @@
   .gsp-body {
     touch-action: pan-y;
   }
-
-  /* a pressed row gives a little under the thumb */
-  .gsp-row[data-pressed="true"] {
-    transform: scale(0.985);
-  }
 }
 
 /* Touch only (a narrow desktop window keeps its arrow-key selection). No keyboard on a phone, so no
    arrow-key selection: the pebble and the lit tile only mean something while the field is focused and
    there is a query (that is what Go opens). In browse they would mark the first row as chosen for no
-   reason. */
+   reason. A pressed row gives a little under the thumb. */
 @media (max-width: 767px) and (pointer: coarse) {
   .gsp-root .gsp-lantern[data-show="true"] {
     opacity: 0;
@@ -207,6 +173,9 @@
   .gsp-root:not([data-focus="true"]) .gsp-row[data-active="true"] .gsp-row__enter,
   .gsp-root[data-mode="browse"] .gsp-row[data-active="true"] .gsp-row__enter {
     opacity: 0;
+  }
+  .gsp-row[data-pressed="true"] .gsp-row__in {
+    transform: scale(0.985);
   }
 }
 
@@ -227,9 +196,6 @@
 }
 @keyframes gsp-pop-out {
   to { opacity: 0; transform: scale(0.985); }
-}
-@keyframes gsp-row-in {
-  from { opacity: 0; transform: translate3d(0, 8px, 0); }
 }
 
 /* The grabber is the sheet's most obvious drag handle. 22px tall hit area, 36px pill */
@@ -388,13 +354,15 @@
 }
 
 /* ── Scope chips ──────────────────────────────────────────────────────────── */
+/* .gsp-chips scrolls; .gsp-chips__inner is the row (the chip positions and the window share its box).
+   The chips themselves are always drawn muted. .gsp-chips__lit is a second, opaque copy of them in the
+   active colours, clipped to a window over the chosen chip: the script glides that window, so the
+   colour change is exact at every frame and a label is never drawn twice. */
 
 .gsp-chips {
   position: relative;
   z-index: 1;
-  display: flex;
   flex: none;
-  gap: 6px;
   padding: 10px 12px 4px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -402,6 +370,21 @@
 }
 .gsp-chips::-webkit-scrollbar {
   display: none;
+}
+.gsp-chips__inner {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  width: max-content;
+}
+.gsp-chips__lit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+  /* hidden until the script has placed the window (it does so before the first paint) */
+  clip-path: inset(0 100% 0 0);
 }
 .gsp-chip {
   position: relative;
@@ -426,7 +409,7 @@
     opacity 150ms ease,
     transform var(--gsp-release-ms) var(--gsp-ease-out);
 }
-/* the ring is a layer of its own, so selecting a chip fades it (opacity) rather than animating a shadow */
+/* the ring is a layer of its own */
 .gsp-chip::before {
   content: "";
   position: absolute;
@@ -435,15 +418,8 @@
   box-shadow: inset 0 0 0 1px currentColor;
   opacity: 0.14;
   pointer-events: none;
-  transition: opacity 150ms ease;
 }
-.gsp-chip[aria-checked="true"] {
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
-}
-.gsp-chip[aria-checked="true"]::before {
-  opacity: 0.3;
-}
-.gsp-chip[data-empty="true"]:not([aria-checked="true"]) {
+.gsp-chip[data-empty="true"] {
   opacity: 0.5;
 }
 .gsp-chip:active {
@@ -459,12 +435,25 @@
   font-variant-numeric: tabular-nums;
   opacity: 0.75;
 }
+/* the lit copy: opaque (the bg-popover class), so it fully covers the muted chip under its window */
+.gsp-chip--lit {
+  cursor: default;
+}
+.gsp-chip--lit::before {
+  opacity: 0.3;
+}
+.gsp-chip--lit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.12;
+  pointer-events: none;
+}
 @media (hover: hover) and (pointer: fine) {
-  .gsp-chip:hover {
+  .gsp-chip:not(.gsp-chip--lit):hover {
     background-color: color-mix(in srgb, currentColor 8%, transparent);
-  }
-  .gsp-chip[aria-checked="true"]:hover {
-    background-color: color-mix(in srgb, currentColor 14%, transparent);
   }
 }
 @media (max-width: 767px) {
@@ -489,6 +478,11 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
+}
+/* the whole body content: it slides sideways when the scope changes, and follows a sideways swipe.
+   Deliberately not positioned, so rows still measure against .gsp-body. */
+.gsp-body__inner {
+  min-height: 100%;
 }
 /* rows measure against this box (offsetTop), so the lantern shares its coordinate space */
 .gsp-list {
@@ -604,21 +598,15 @@
   }
 }
 
-/* record rows that belong to an older keystroke */
-.gsp-group[data-stale="true"] .gsp-row {
-  opacity: 0.55;
-}
-
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
+/* .gsp-row is the link and the box GSAP moves (entrances); it carries no transition on transform or
+   opacity. .gsp-row__in is the layer that scales on press and dims while its answer is stale. */
 
 .gsp-row {
   position: relative;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
+  display: block;
   height: var(--gsp-row);
-  padding: 0 12px;
   border-radius: var(--gsp-radius);
   color: inherit;
   text-decoration: none;
@@ -629,14 +617,29 @@
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color var(--gsp-release-ms) ease,
-    opacity 120ms ease,
-    transform var(--gsp-release-ms) var(--gsp-ease-out);
+  transition: background-color var(--gsp-release-ms) ease;
 }
 .gsp-row[data-pressed="true"] {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
-  transition-duration: var(--gsp-press-ms), 120ms, var(--gsp-press-ms);
+  transition-duration: var(--gsp-press-ms);
+}
+.gsp-row__in {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 0 12px;
+  transition:
+    transform var(--gsp-release-ms) var(--gsp-ease-out),
+    opacity 120ms ease;
+}
+.gsp-row[data-pressed="true"] .gsp-row__in {
+  transition-duration: var(--gsp-press-ms), 120ms;
+}
+/* record rows that belong to an older keystroke */
+.gsp-group[data-stale="true"] .gsp-row__in {
+  opacity: 0.55;
 }
 
 /* the tile is lit by the lantern: a tint of its own colour fades in under the glyph */
@@ -857,10 +860,14 @@
 }
 
 /* ── Pull down to search (phones) ─────────────────────────────────────────── */
-/* Drawn by GlobalSearchBar while a pull is under the finger; JS writes transform and opacity straight
-   onto both elements as the finger moves. The pill's resting slot is exactly where the sheet's input
-   row will be (same safe-area maths as .gsp-card, same icon and text columns as .gsp-head), so on
-   release the sheet opens out of the pill.
+/* Drawn by GlobalSearchBar while a pull is under the finger. Three layers, in this order, all under the
+   palette: the scrim, the drop (a canvas along the top of the screen, drawn by liquid-pull.ts), and the
+   pill, which carries the text and icon. The pill's resting slot is exactly where the sheet's input row
+   will be (same safe-area maths as .gsp-card, same icon and text columns as .gsp-head), so on release the
+   sheet grows out of it.
+   Without the drop (reduced motion, no WebGL, still loading, context lost) the pill is its own surface
+   and slides in; with it ([data-liquid]) the pill is transparent and only its content shows, once the
+   drop has become the field.
    These elements live in their own portal, outside .gsp-root, so they read no --gsp-* variables: the
    curves are written out. */
 .gsp-pull-scrim {
@@ -871,6 +878,20 @@
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+}
+/* the canvas is sized by the renderer (a band along the top of the screen) when a pull starts */
+.gsp-pull-liquid {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 99;
+  width: 100%;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.gsp-probe {
+  display: none;
 }
 .gsp-pull-pill {
   position: fixed;
@@ -906,8 +927,8 @@
   position: absolute;
   inset: 0;
 }
-/* the pull's progress: a ring that fills around the lens (stroke-dashoffset is written as the finger
-   moves; pathLength is 1, so 1 = empty and 0 = full). It starts at twelve o'clock. */
+/* the pull's progress (fallback pill): a ring that fills around the lens (stroke-dashoffset is written as
+   the finger moves; pathLength is 1, so 1 = empty and 0 = full). It starts at twelve o'clock. */
 .gsp-pull-pill__icon > .gsp-pull-pill__progress {
   inset: -6px;
   width: 32px;
@@ -977,7 +998,31 @@
   filter: none;
 }
 
-/* ── Reduced motion: fewer and gentler, not zero ─────────────────────────── */
+/* With the drop: the canvas is the surface. The pill keeps no background, shadow, ring or progress of its
+   own, and its text and icon wait for the drop to become the field (they come in just after it arms). */
+.gsp-pull-pill[data-liquid="true"] {
+  background: transparent;
+  box-shadow: none;
+}
+.gsp-pull-pill[data-liquid="true"] .gsp-pull-pill__progress,
+.gsp-pull-pill[data-liquid="true"] .gsp-pull-pill__ring {
+  display: none;
+}
+.gsp-pull-pill[data-liquid="true"] .gsp-pull-pill__icon,
+.gsp-pull-pill[data-liquid="true"] .gsp-pull-pill__label {
+  opacity: 0;
+  transform: none;
+  transition: opacity 120ms ease;
+}
+.gsp-pull-pill[data-liquid="true"][data-armed="true"] .gsp-pull-pill__icon,
+.gsp-pull-pill[data-liquid="true"][data-armed="true"] .gsp-pull-pill__label {
+  opacity: 1;
+  transition: opacity 200ms ease 140ms;
+}
+
+/* ── Reduced motion ───────────────────────────────────────────────────────── */
+/* On phones the sheet is then [data-motion="css"]: no morph, no spring, no stagger, no drop. The CSS
+   fades below, and the lantern, chip window and pill hint all land without travelling. */
 
 @media (prefers-reduced-motion: reduce) {
   .gsp-lantern,
@@ -1007,15 +1052,11 @@
   .gsp-action:active {
     transform: none;
   }
-  .gsp-row {
-    transition-property: background-color, opacity;
+  .gsp-row__in {
+    transition-property: opacity;
   }
-  .gsp-row[data-pressed="true"] {
+  .gsp-row[data-pressed="true"] .gsp-row__in {
     transform: none;
-  }
-  /* no stagger: the rows are simply there */
-  .gsp-root[data-intro="true"] .gsp-row {
-    animation: none;
   }
   .gsp-kbd {
     transition-property: background-color, color;
