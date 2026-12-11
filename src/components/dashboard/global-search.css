@@ -114,10 +114,9 @@
     border-width: 1px 0 0;
     border-radius: 24px 24px 0 0;
   }
-  /* keyboard up: its own bottom edge is the safe area, so the inset would only waste room */
-  .gsp-root[data-kb="true"] .gsp-card {
-    padding-bottom: var(--gsp-sheet-bleed);
-  }
+  /* The sheet keeps this one size while it is open. The on-screen keyboard covers its bottom edge and
+     only insets the scroller (script: .gsp-body padding-bottom), so the opening, the fold and the drag
+     never see the sheet change height under them. */
 
   /* CSS motion: only runs when the script is not driving the sheet (reduced motion) */
   .gsp-root .gsp-scrim {
