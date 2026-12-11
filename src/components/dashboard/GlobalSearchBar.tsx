@@ -12132,7 +12132,7 @@ import type { Family, Donor, Event, Donation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import { CLIP_OPEN, clamp, clipFromBox, haptic, rectOf, reducedMotion, springTween, type Box } from "./search-motion";
-import type { LiquidPull } from "./liquid-pull";
+import type { LiquidPull } from "./liquid_pull";
 import "./global-search.css";
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -14452,7 +14452,7 @@ const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
     let created: LiquidPull | null = null;
 
     const boot = () => {
-      import("./liquid-pull")
+      import("./liquid_pull")
         .then(({ createLiquidPull }) =>
           createLiquidPull({
             canvas,
