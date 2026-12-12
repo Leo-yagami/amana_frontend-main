@@ -14660,7 +14660,15 @@ import { familyApi, donorApi, eventApi, donationApi } from "@/services/api.servi
 import type { Family, Donor, Event, Donation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
-import { CLIP_OPEN, clamp, clipFromBox, haptic, rectOf, reducedMotion, springTween, type Box } from "./search-motion";
+import {
+  clamp,
+  haptic,
+  rectOf,
+  reducedMotion,
+  springTween,
+  transformFromBox,
+  type Box,
+} from "./search-motion";
 import type { LiquidPull } from "./liquid_pull";
 import "./global-search.css";
 
@@ -15328,9 +15336,9 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
 
   // --- Opening (phones) ------------------------------------------------------------------------------
   // The sheet grows out of the box it came from (the drop that was pulled down, or the header pill that
-  // was tapped): the card starts clipped to that box and the clip opens to the whole sheet. Then the
-  // furniture settles in behind it. Declared after the viewport effect above, so the card is measured at
-  // its final size. Without a pill to grow out of (keyboard, "/") it simply rises.
+  // was tapped): the card scales from that box to the whole sheet. Then the furniture settles in behind
+  // it. Declared after the viewport effect above, so the card is measured at its final size. Without a
+  // pill to grow out of (keyboard, "/") it simply rises.
   useLayoutEffect(() => {
     const card = cardRef.current;
     const scrim = scrimRef.current;
@@ -15355,8 +15363,17 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
         at = small ? 0.16 : 0.05;
         tl.fromTo(
           card,
-          { clipPath: clipFromBox(r, from) },
-          { clipPath: CLIP_OPEN, duration: MORPH_OPEN_S, ease: "expo.out", clearProps: "clipPath" },
+          { ...transformFromBox(r, from), transformOrigin: "top left", borderRadius: "50%" },
+          {
+            x: 0,
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            borderRadius: "24px 24px 0px 0px",
+            duration: MORPH_OPEN_S,
+            ease: "expo.out",
+            clearProps: "transform,transformOrigin,borderRadius",
+          },
           0,
         );
         if (small) {
@@ -15402,7 +15419,7 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
   }, []);
 
   // --- Closing (phones) ------------------------------------------------------------------------------
-  // Opening backwards: the sheet folds into the pill it came from, then fades in its last stretch so
+  // Opening backwards: the sheet scales into the pill it came from, then fades in its last stretch so
   // nothing blinks out; if that pill is not on screen any more it slides down instead. Reduced motion
   // leaves this to the CSS fade (onAnimationEnd below).
   useLayoutEffect(() => {
@@ -15420,8 +15437,14 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
         const fadeAt = MORPH_CLOSE_S - 0.2;
         tl.fromTo(
           card,
-          { clipPath: CLIP_OPEN },
-          { clipPath: clipFromBox(r, target), duration: MORPH_CLOSE_S, ease: "expo.out" },
+          { x: 0, y: 0, scaleX: 1, scaleY: 1, transformOrigin: "top left", borderRadius: "24px 24px 0px 0px" },
+          {
+            ...transformFromBox(r, target),
+            borderRadius: "50%",
+            duration: MORPH_CLOSE_S,
+            ease: "expo.out",
+            clearProps: "transform,transformOrigin,borderRadius",
+          },
           0,
         )
           .to(card, { opacity: 0, duration: 0.16, ease: "power2.out" }, fadeAt);

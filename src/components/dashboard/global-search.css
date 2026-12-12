@@ -79,6 +79,14 @@
       0 30px 80px -24px rgb(0 0 0 / 0.6),
       0 0 0 1px color-mix(in srgb, currentColor 5%, transparent);
   }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .gsp-root .gsp-card {
+      background-color: hsl(var(--popover) / 0.88);
+      border-color: hsl(var(--border) / 0.72);
+      backdrop-filter: blur(16px) saturate(1.12);
+      -webkit-backdrop-filter: blur(16px) saturate(1.12);
+    }
+  }
   .gsp-grab {
     display: none;
   }

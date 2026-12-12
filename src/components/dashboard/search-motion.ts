@@ -192,6 +192,20 @@ export const smoothstep = (edge0: number, edge1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+export function transformFromBox(card: Box, box: Box) {
+  return {
+    x: box.left - card.left,
+    y: box.top - card.top,
+    scaleX: box.width / card.width,
+    scaleY: box.height / card.height,
+  };
+}
+
+export function liquidPixelRatio(devicePixelRatio: number): number {
+  const ratio = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  return Math.min(ratio, 1.5);
+}
+
 // ---------------------------------------------------------------------------
 // Geometry
 // ---------------------------------------------------------------------------

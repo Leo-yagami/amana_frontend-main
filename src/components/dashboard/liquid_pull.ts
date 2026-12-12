@@ -1122,7 +1122,15 @@
 // }
 
 import gsap from "gsap";
-import { clamp, lerp, smoothstep, resolveColor, springTween, type Box } from "./search-motion";
+import {
+  clamp,
+  lerp,
+  liquidPixelRatio,
+  smoothstep,
+  resolveColor,
+  springTween,
+  type Box,
+} from "./search-motion";
 
 /* ════════════════════════════════════════════════════════════════════════════
    The pull-down drop. One job: draw the liquid silhouette that hangs from the top edge of the screen
@@ -1175,7 +1183,6 @@ export interface LiquidPull {
   dispose(): void;
 }
 
-const MAX_DPR = 2;
 /** how far below its slot the drop is pulled before it lets go */
 const STRETCH_PX = 38;
 /** the drop's centre while it is still above the screen */
@@ -1508,7 +1515,7 @@ export async function createLiquidPull(opts: LiquidOptions): Promise<LiquidPull 
     slotHH = slot.height / 2;
 
     const h = Math.ceil(slotCy + slotHH + BAND_PAD);
-    const ratio = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    const ratio = liquidPixelRatio(window.devicePixelRatio || 1);
     if (vw !== width || h !== height || ratio !== dpr) {
       width = vw;
       height = h;
