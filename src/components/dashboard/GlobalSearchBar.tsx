@@ -14663,6 +14663,7 @@ import { cn } from "@/lib/utils";
 import {
   clamp,
   haptic,
+  MOBILE_MOTION_TIMINGS,
   rectOf,
   reducedMotion,
   springTween,
@@ -14788,12 +14789,12 @@ const GLIDE_POINTER_MIN_MS = 100;
 const GLIDE_POINTER_MAX_MS = 150;
 /** the sheet growing out of its pill and folding back into it (expo.out: most of the move happens in the
  *  first quarter, so it is usable at once and the tail is just settling) */
-const MORPH_OPEN_S = 0.8;
-const MORPH_CLOSE_S = 0.5;
-const SLIDE_OPEN_S = 0.7;
-const SLIDE_CLOSE_S = 0.5;
+const MORPH_OPEN_S = MOBILE_MOTION_TIMINGS.sheetOpen;
+const MORPH_CLOSE_S = MOBILE_MOTION_TIMINGS.sheetClose;
+const SLIDE_OPEN_S = MOBILE_MOTION_TIMINGS.slideOpen;
+const SLIDE_CLOSE_S = MOBILE_MOTION_TIMINGS.slideClose;
 /** the scope highlight, and the results sliding in the direction of the scope change */
-const SCOPE_GLIDE_S = 0.55;
+const SCOPE_GLIDE_S = MOBILE_MOTION_TIMINGS.scopeChange;
 const SCOPE_GLIDE_DESKTOP_S = 0.3;
 /** how many rows animate in on open / when the first results land: it never delays a tap */
 const WAVE_MAX_ROWS = 7;
@@ -15351,7 +15352,7 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
       tl.fromTo(
         scrim,
         { opacity: via === "pull" ? 1 : 0 },
-        { opacity: 1, duration: 0.5, ease: "power2.out", clearProps: "opacity" },
+        { opacity: 1, duration: MOBILE_MOTION_TIMINGS.scrimOpen, ease: "power2.out", clearProps: "opacity" },
         0,
       );
 
@@ -15381,7 +15382,7 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
           tl.fromTo(
             furniture,
             { opacity: 0 },
-            { opacity: 1, duration: 0.3, ease: "power2.out", clearProps: "opacity" },
+            { opacity: 1, duration: MOBILE_MOTION_TIMINGS.furniture, ease: "power2.out", clearProps: "opacity" },
             0.12,
           );
         }
@@ -15398,15 +15399,42 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
       const chips = card.querySelector<HTMLElement>(".gsp-chips__inner");
       const rows = Array.from(card.querySelectorAll<HTMLElement>(".gsp-row")).slice(0, WAVE_MAX_ROWS);
       if (grab) {
-        tl.from(grab, { opacity: 0, scaleX: 0.4, duration: 0.6, ease: "expo.out", clearProps: "opacity,transform" }, at);
+        tl.from(
+          grab,
+          {
+            opacity: 0,
+            scaleX: 0.4,
+            duration: MOBILE_MOTION_TIMINGS.furniture,
+            ease: "expo.out",
+            clearProps: "opacity,transform",
+          },
+          at,
+        );
       }
       if (chips) {
-        tl.from(chips, { opacity: 0, y: 8, duration: 0.7, ease: "expo.out", clearProps: "opacity,transform" }, at + 0.04);
+        tl.from(
+          chips,
+          {
+            opacity: 0,
+            y: 8,
+            duration: MOBILE_MOTION_TIMINGS.furniture,
+            ease: "expo.out",
+            clearProps: "opacity,transform",
+          },
+          at + 0.04,
+        );
       }
       if (rows.length > 0) {
         tl.from(
           rows,
-          { opacity: 0, y: 14, duration: 0.7, ease: "expo.out", stagger: 0.05, clearProps: "opacity,transform" },
+          {
+            opacity: 0,
+            y: 14,
+            duration: MOBILE_MOTION_TIMINGS.rowEntrance,
+            ease: "expo.out",
+            stagger: MOBILE_MOTION_TIMINGS.rowStagger,
+            clearProps: "opacity,transform",
+          },
           at + 0.1,
         );
       }
@@ -15431,7 +15459,7 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
       openTlRef.current?.kill();
       const target = morph ? getOrigin() : null;
       const tl = gsap.timeline({ onComplete: onExited });
-      tl.to(scrim, { opacity: 0, duration: 0.4, ease: "power2.out" }, 0);
+      tl.to(scrim, { opacity: 0, duration: MOBILE_MOTION_TIMINGS.scrimClose, ease: "power2.out" }, 0);
       if (target) {
         const r = card.getBoundingClientRect();
         const fadeAt = MORPH_CLOSE_S - 0.2;
@@ -15647,7 +15675,14 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
     const tween = gsap.fromTo(
       els,
       { opacity: 0, y: 12 },
-      { opacity: 1, y: 0, duration: 0.6, ease: "power3.out", stagger: 0.05, clearProps: "opacity,transform" },
+      {
+        opacity: 1,
+        y: 0,
+        duration: MOBILE_MOTION_TIMINGS.rowEntrance,
+        ease: "power3.out",
+        stagger: MOBILE_MOTION_TIMINGS.rowStagger,
+        clearProps: "opacity,transform",
+      },
     );
     return () => {
       tween.kill();
@@ -16194,7 +16229,7 @@ function SearchPalette({ closing, via, from, getOrigin, onClose, onExited }: Pal
       gsap.to(inner, {
         x: 0,
         opacity: 1,
-        duration: 0.45,
+        duration: MOBILE_MOTION_TIMINGS.swipeSettle,
         ease: "power3.out",
         overwrite: true,
         clearProps: "transform,opacity",
@@ -17141,7 +17176,7 @@ const GlobalSearchBar = ({ className = "" }: GlobalSearchBarProps) => {
                 <svg className="gsp-pull-pill__progress text-primary" viewBox="0 0 32 32" fill="none">
                   <circle ref={progressRef} cx="16" cy="16" r="14.5" pathLength={1} />
                 </svg>
-                <Search className="h-5 w-5" />
+                <Search className="gsp-pull-pill__search h-5 w-5" />
                 <Search className="gsp-pull-pill__lit h-5 w-5 text-primary" />
               </span>
               <span className="gsp-pull-pill__label">

@@ -1262,7 +1262,7 @@ void main() {
 
   // the surface normal, for a sheen on the upper-left rim
   vec2 e = vec2(1.0, 0.0);
-  vec2 n = vec2(scene(p + e.xy) - scene(p - e.xy), scene(p + e.yx) - scene(p - e.yx));
+  vec2 n = vec2(scene(p + e.xy) - d, scene(p + e.yx) - d);
   n = n / max(length(n), 0.0001);
   float band = smoothstep(-4.0, -0.5, d);
   float lit = clamp(dot(n, normalize(vec2(-0.55, -0.85))), 0.0, 1.0);

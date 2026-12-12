@@ -881,7 +881,7 @@
   position: fixed;
   inset: 0;
   z-index: 99;
-  background: rgb(0 0 0 / 0.45);
+  background: rgb(7 9 14 / 0.56);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -914,8 +914,8 @@
   padding: 0 8px;
   border-radius: 24px;
   box-shadow:
-    0 14px 36px -10px rgb(0 0 0 / 0.55),
-    0 0 0 1px color-mix(in srgb, currentColor 10%, transparent);
+    0 18px 42px -14px rgb(0 0 0 / 0.58),
+    0 0 0 1px color-mix(in srgb, currentColor 14%, transparent);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -950,6 +950,12 @@
   stroke-dashoffset: 1;
   opacity: 0.85;
 }
+.gsp-pull-pill__search {
+  transition: opacity 120ms ease;
+}
+.gsp-pull-pill[data-armed="true"] .gsp-pull-pill__search {
+  opacity: 0;
+}
 /* armed (the pull has gone far enough to open on release): the glyph and a ring light up */
 .gsp-pull-pill__lit {
   opacity: 0;
@@ -959,7 +965,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  box-shadow: inset 0 0 0 1px currentColor;
   opacity: 0;
   transition: opacity 120ms ease;
   pointer-events: none;
@@ -968,13 +974,13 @@
   opacity: 1;
 }
 .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__ring {
-  opacity: 0.9;
+  opacity: 0.35;
 }
 .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__icon {
   transform: scale(1.14);
 }
 /* "Pull to search" becomes "Release to search" where the pull arms. The two sit in one grid cell and
-   crossfade; a touch of blur on the one leaving hides that they are two separate texts. */
+   crossfade without blurring the text. */
 .gsp-pull-pill__label {
   display: grid;
   flex: 1 1 auto;
@@ -988,21 +994,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition:
-    opacity 140ms ease,
-    filter 140ms ease;
+  transition: opacity 140ms ease;
 }
 .gsp-pull-pill__hint[data-for="release"] {
   opacity: 0;
-  filter: blur(2px);
 }
 .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for="pull"] {
   opacity: 0;
-  filter: blur(2px);
 }
 .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for="release"] {
   opacity: 1;
-  filter: none;
 }
 
 /* With the drop: the canvas is the surface. The pill keeps no background, shadow, ring or progress of its
@@ -1071,16 +1072,12 @@
   .gsp-foot[data-key] .gsp-kbd {
     transform: none !important;
   }
-  /* the pull still follows the finger (that is direct manipulation); only the pop and the blur go */
+  /* the pull still follows the finger (that is direct manipulation); only the pop goes */
   .gsp-pull-pill__icon {
     transition: none;
   }
   .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__icon {
     transform: none;
-  }
-  .gsp-pull-pill__hint,
-  .gsp-pull-pill[data-armed="true"] .gsp-pull-pill__hint[data-for] {
-    filter: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

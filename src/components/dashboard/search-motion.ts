@@ -170,7 +170,7 @@ import gsap from "gsap";
    · springTween: a real spring (Apple's duration + bounce), solved in closed form and driven by one GSAP
      tween on a proxy. It carries the finger's velocity into the motion, can be killed mid-flight, and
      never needs `linear()` easing support.
-   · clip-path geometry for the sheet growing out of (and folding back into) a pill.
+   · box geometry for the sheet growing out of (and folding back into) a pill.
    · resolveColor: any CSS colour (hsl(var(--x)), oklch(), color-mix()) -> sRGB floats, for the shader.
    · haptic: best-effort vibration ticks (Android; iOS Safari has no vibrate API).
    ════════════════════════════════════════════════════════════════════════════ */
@@ -191,6 +191,20 @@ export const smoothstep = (edge0: number, edge1: number, x: number) => {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+export const MOBILE_MOTION_TIMINGS = {
+  sheetOpen: 0.44,
+  sheetClose: 0.32,
+  slideOpen: 0.4,
+  slideClose: 0.3,
+  scrimOpen: 0.28,
+  scrimClose: 0.22,
+  furniture: 0.28,
+  rowEntrance: 0.3,
+  rowStagger: 0.025,
+  scopeChange: 0.4,
+  swipeSettle: 0.34,
+} as const;
 
 export function transformFromBox(card: Box, box: Box) {
   return {
