@@ -61,6 +61,32 @@
   flex-direction: column;
   overflow: hidden;
   isolation: isolate;
+  /* glass: a hairline of light on the top edge and just inside the rim */
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 0 0 1px rgb(255 255 255 / 0.03);
+}
+/* ...and a faint sheen falling from it. Under the content (z-index 0; the rows, chips and input sit above) */
+.gsp-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 0;
+  height: 140px;
+  background: linear-gradient(180deg, color-mix(in srgb, white 7%, transparent), transparent);
+  pointer-events: none;
+}
+/* The surface is the popover colour at 88% (bg-popover/[0.88] in the markup), over a blurred, saturated
+   copy of what is behind it: opaque enough to read on, glass enough to feel lit from behind.
+   backdrop-filter is the one expensive thing in this file, so on phones it is only on while the sheet is
+   at rest: GlobalSearchBar sets data-glass="on" when the open has finished, and "off" for a drag and for
+   the close. Desktop (a 130ms fade) and reduced-motion phones (a 110ms fade) keep it on throughout. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .gsp-root[data-motion="css"] .gsp-card,
+  .gsp-card[data-glass="on"] {
+    -webkit-backdrop-filter: blur(20px) saturate(1.5);
+    backdrop-filter: blur(20px) saturate(1.5);
+  }
 }
 
 /* ── Desktop: a centred card ─────────────────────────────────────────────── */
@@ -76,6 +102,7 @@
     max-height: min(72vh, 620px);
     border-radius: 20px;
     box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.1),
       0 30px 80px -24px rgb(0 0 0 / 0.6),
       0 0 0 1px color-mix(in srgb, currentColor 5%, transparent);
   }
@@ -104,6 +131,9 @@
   .gsp-root {
     --gsp-row: 60px;
     align-items: flex-end;
+    /* the scrim and the sheet take every touch, so the page behind never needs locking (script does not
+       touch <html> or <body> on phones). Each zone below says what it allows. */
+    touch-action: none;
   }
   .gsp-root .gsp-card {
     height: calc(100% - max(var(--gsp-sheet-gap), env(safe-area-inset-top)) + var(--gsp-sheet-bleed));
@@ -175,6 +205,13 @@
   }
   .gsp-row[data-pressed="true"] .gsp-row__in {
     transform: scale(0.985);
+  }
+  /* the lantern only ever shows while typing, so it does not keep a layer (or a blurred glow) alive */
+  .gsp-lantern {
+    will-change: auto;
+  }
+  .gsp-lantern__ember {
+    display: none;
   }
 }
 
