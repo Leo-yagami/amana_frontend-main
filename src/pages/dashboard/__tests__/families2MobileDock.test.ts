@@ -45,6 +45,26 @@ describe("Families2 Mobile Bulk Dock Dismissal & /emil-design-eng Polish", () =>
     expect(dockSection).toContain("onClick={clearBulkSelection}");
   });
 
+  it("opens the family support form from the action list and context dock", () => {
+    expect(families2Code).toContain('import RecordSupportModal from "./components/RecordSupportModal";');
+    expect(families2Code).toContain("const [supportFamily, setSupportFamily] = useState<Family | null>(null);");
+
+    const actionsStart = families2Code.lastIndexOf("const buildActions = useCallback");
+    const actionsEnd = families2Code.indexOf("const incomplete =", actionsStart);
+    const actionsBlock = families2Code.slice(actionsStart, actionsEnd);
+    expect(actionsBlock).toContain("run: () => handleAddSupport(family)");
+
+    const contextDockStart = families2Code.lastIndexOf("{isContextDockMounted && displayContextFamily && (");
+    const contextDockEnd = families2Code.indexOf("TOUCH LONG-PRESS ACTION SHEET", contextDockStart);
+    const contextDockSection = families2Code.slice(contextDockStart, contextDockEnd);
+    expect(contextDockSection).toContain("onClick={() => handleAddSupport(displayContextFamily)}");
+
+    expect(families2Code).toContain("<RecordSupportModal");
+    expect(families2Code).toContain('targetType="family"');
+    expect(families2Code).toContain("targetId={supportFamily._id}");
+    expect(families2Code).toContain("targetName={supportFamily.familyName}");
+  });
+
   it("layers bulk dock below modals/sheets (z-[44]) and uses Emil-crisp <= 300ms ease-out enter/exit without back.out overshoot or outline flash", () => {
     const dockAnimStart = families2Code.indexOf("/* ── Bulk dock entrance & reverse exit");
     const dockAnimEnd = families2Code.indexOf("/* ── Right-click context dock", dockAnimStart);

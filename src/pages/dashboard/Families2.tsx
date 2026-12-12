@@ -3618,6 +3618,7 @@ import FamilyClassificationBadge from "@/components/FamilyClassificationBadge";
 import QuickFamilyRegistrationModal from "./components/QuickFamilyRegistrationModal";
 import ImportFamiliesModal from "./components/ImportFamiliesModal";
 import { sidebarCollapsedStore } from "@/lib/sidebarStore";
+import RecordSupportModal from "./components/RecordSupportModal";
 
 /* ══════════════════════════════════════════════════════════════════════════
    Sheet Drag-Handle Component — Mobile hold & drag down interaction to close
@@ -4658,6 +4659,7 @@ const Families2 = () => {
   /* ── Modals & floating toolbar state ──────────────────────────────────── */
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [supportFamily, setSupportFamily] = useState<Family | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [showInsights, setShowInsights] = useState(true);
   const [isAccordionOpen, setIsAccordionOpen] = useState(true);
@@ -5476,13 +5478,18 @@ const Families2 = () => {
   };
 
   /* One action list, three surfaces. */
+  const handleAddSupport = useCallback((family: Family) => {
+    setSupportFamily(family);
+    setContextMenuFamily(null);
+  }, []);
+
   const buildActions = useCallback(
     (family: Family): FamilyAction[] => {
       const actions: FamilyAction[] = [
         { key: "view", label: "View Profile", icon: Eye, run: () => navigate(`/dashboard/families/${family._id}`) },
         { key: "edit", label: "Edit Family", icon: Edit2, run: () => navigate(`/dashboard/families/${family._id}/edit`) },
         { key: "member", label: "Add Member", icon: UserPlus, run: () => navigate(`/dashboard/families/${family._id}/edit?focus=members`) },
-        { key: "support", label: "Add Support", icon: Heart, tone: "primary", run: () => navigate(`/dashboard/support/new?familyId=${family._id}`) },
+        { key: "support", label: "Add Support", icon: Heart, tone: "primary", run: () => handleAddSupport(family) },
       ];
       const incomplete = isFamilyIncomplete(family);
       if (family.registrationStatus !== "verified") {
@@ -5511,7 +5518,7 @@ const Families2 = () => {
       actions.push({ key: "delete", label: "Delete", icon: Trash2, tone: "destructive", run: () => handleDelete(family._id) });
       return actions;
     },
-    [navigate, handleVerify, handleDelete]
+    [navigate, handleVerify, handleDelete, handleAddSupport]
   );
 
   /* Stable row callbacks so memoised records don't re-render on every keystroke. */
@@ -6376,7 +6383,7 @@ const Families2 = () => {
           <Button
             size="sm"
             variant="ghost"
-            onClick={() => navigate(`/dashboard/support/new?familyId=${displayContextFamily._id}`)}
+            onClick={() => handleAddSupport(displayContextFamily)}
             onMouseEnter={(e) => handleDockItemHover(e, contextDockRef, contextPillRef)}
             className="relative z-10 h-8 text-xs text-foreground hover:bg-transparent rounded-full font-medium"
           >
@@ -6612,6 +6619,17 @@ const Families2 = () => {
       </Sheet>
 
       {/* ══ MODALS ══ */}
+      {supportFamily && (
+        <RecordSupportModal
+          open={Boolean(supportFamily)}
+          onClose={() => setSupportFamily(null)}
+          targetType="family"
+          targetId={supportFamily._id}
+          targetName={supportFamily.familyName}
+          onSuccess={() => setSupportFamily(null)}
+        />
+      )}
+
       {showQuickAddModal && (
         <QuickFamilyRegistrationModal
           open={showQuickAddModal}
